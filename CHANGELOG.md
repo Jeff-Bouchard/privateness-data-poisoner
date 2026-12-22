@@ -2,6 +2,225 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.22.0] - 2026-12-21
+
+- Added the NESS Suite page: one Connect button that opens the user's own Suite on this computer, or through Skywire in a tab when it is elsewhere.
+- Uses Skywire in a tab exactly as Skycoin publishes it (skywire.dev by default, or the user's own desk). No Skywire code is copied or modified.
+- Accepts the Suite console's invite links. The one-time code is used once and never stored; the node address is left out of configuration exports.
+- Opens Skywire with the node address after `#`, so the site serving the desk receives neither the address nor an invite code.
+- Leaves the user's own Suite and the Skywire desk untouched by payload, fingerprint and blocking rules.
+- Shows Skywire, Yggdrasil and I2P as reported by the Suite. A check that could not run says so and is never shown as a pass.
+- Warns when a saved address has a port, because Skywire's tab browser currently ignores it and opens port 80.
+- Merged the two diverged 0.21.0 builds: activity logging off by default, and the common Chrome identity instead of Internet Explorer 11.
+- Fixed that Chrome identity contradicting itself: about 28% of sites saw macOS in the page and Windows in wired request headers. Both now say Windows.
+
+## [0.21.0] - 2026-08-13
+
+- Added a local Deletion desk packet builder for removal, suppression, and correction requests using independent collector-side references.
+- Cleanup packets are strict `cleanup_prepare` MCP inputs and contain no identity-classification or user-linkage field.
+- Packet export requires an explicit authorization action and clearly distinguishes preparing a packet from submitting it.
+- The extension remains pure client: it copies or downloads the reviewed JSON and never contacts the optional cleanup service itself.
+- Added documentation for the separately installed cleanup MCP and its exact NCH `mod_402` capability boundary.
+
+## [0.20.0] - 2026-08-13
+
+- Wire Benji now creates its canonical WORM schema-v1 object immediately and pre-fills the exact armed binding, complete NVS name, XML, and lease fields.
+- Added explicit Emercoin NVS publication through the configured local Core wallet using only `name_new` and wallet-owned `name_update`; EmerAPI remains read-only.
+- Added a two-step on-chain authorization with exact operation, name, XML byte count, lease, SHA-256 preview, a two-minute frozen plan, and required `PUBLISH` confirmation.
+- Revalidates canonical XML, binding state, NVS name state, and wallet ownership immediately before writing; another wallet's active name is rejected.
+- Tightened `worm-benji.xsd` so schema version 1 is required and names, tags, and organization lists have explicit bounds.
+- Added a direct `Publish WORM` action to each armed Benji and fixed it to open both the Technical workshop and WORM workshop.
+- Reframed custom organization replacements as `Tell them yourself`: one exact replacement or a deterministic wildcard rotation, with a direct jump to Benji for one-collector targeting.
+
+## [0.19.0] - 2026-08-13
+
+- Added a bundled collector knowledge base with 14 evidence-backed organization records, full domains, websites, privacy policies, and official privacy or deletion routes.
+- Collector URLs now identify known infrastructure automatically and fill the collector name without overriding a user's own name.
+- Unknown network destinations show their complete hostname and remain explicitly unidentified instead of receiving a guessed owner.
+- Added a local-only Deletion desk that distinguishes direct consumer routes from requests that must go through the website or app operator.
+- Added local case states for opening an official route, sending a request, follow-up, and completion; opening a route never falsely marks a request as sent.
+- Added controls to download the portable collector directory and erase all local deletion-case history.
+
+## [0.18.1] - 2026-08-13
+
+- Made the pure-client architecture a binding product requirement: no application server, hosted backend, local proxy, native host, relay, or telemetry service.
+- Defined Firefox for Android as the mobile extension target because Chrome for Android cannot install extensions.
+- Required full Android parity for the transformation engine, Benji, WORM, proof, privacy, and interface instead of a reduced mobile mode.
+- Clarified that temporary local servers belong only to automated tests and are never packaged or required at runtime.
+
+## [0.18.0] - 2026-08-13
+
+- Rebuilt the interface around a primary, open Fight back experience rather than burying Benji under Advanced tools.
+- Added a direct collector-to-counterplay-to-proof journey with the plain promise: "They take data. You choose what they get."
+- Added Full counterplay, Identity shuffle, and Trail diversion presets with plain-language impact summaries.
+- Moved raw transformation switches behind Tune the details and moved WORM, diagnostics, exceptions, and browser controls into Technical workshop.
+- Changed activity actions to select a real collector for review instead of immediately wiring hidden checkbox state.
+- Added a truthful Counterplay delivered reward state driven only by a real `benji_modify` event.
+- Added one-click exact proof from every delivered Benji and renamed the comparison view around what the collector tried to take versus what left the browser.
+- Added distinct armed, delivered, proof, score, toast, and reduced-motion states across desktop and mobile.
+
+## [0.17.0] - 2026-08-13
+
+- Made arbitrary URL wiring explicit: a Benji can target any complete HTTP(S) origin and path even when it never appeared in activity and was never blocked.
+- Added a direct Wire any URL action that focuses the manual URL control.
+- Added strict WORM Benji XML schema-v1 validation for generated, resolved, wired, copied, and downloaded objects.
+- Rejects malformed XML, DTD/entity declarations, wrong structure, unknown elements or attributes, missing required attributes, invalid booleans or URLs, duplicate endpoints, and oversize objects.
+- Service-worker persistence now discards supplied WORM strings and regenerates canonical XML from normalized structured Benji rules.
+- Added the portable `worm-benji.xsd` schema and visible validation state in the WORM workshop.
+
+## [0.16.0] - 2026-08-13
+
+- Added functional inline Edit wiring controls for every saved Benji.
+- Retargeting now replaces the watched exact URL, regenerates its WORM object, recalculates its private URL token, and rebuilds active browser rules.
+- Added duplicate-URL validation and restores the previous wiring when an update fails.
+- Clearly separated the watched network URL from URL values replaced inside recognized poisoned payload fields.
+- Gave the Benji loop warmer game language and more expressive armed, waiting, switched, and proved states.
+- Moved Emercoin RPC and WORM sharing controls into a separate collapsed WORM workshop.
+
+## [0.15.0] - 2026-08-13
+
+- Made Benji's purpose visible in the extension: precision protection for one exact network URL beyond the normal protection level.
+- Added a simple three-step Benji flow from Recent activity to wiring to real proof.
+- Added truthful armed and proved-this-session counts; proof requires an actual `benji_modify` event.
+- Added an immediate Protection armed confirmation and a short visual highlight after a rule is successfully saved and activated.
+- Replaced technical success wording with plain-language protection status while retaining actionable errors.
+
+## [0.14.1] - 2026-08-13
+
+- Added plain-language, touch-accessible help for Wire Benji and Benji armed.
+- Clarified that wiring saves one exact-URL rule and that an armed Benji waits for matching traffic without creating requests.
+- Added visible armed and paused status explanations to every saved Benji rule.
+- Added descriptive hover and focus help to Benji controls in the activity table and custom-rule form.
+
+## [0.14.0] - 2026-08-13
+
+- Adopted Attribution Resistance as the formal product and engineering term.
+- Defined the objective as reducing individual distinguishability without reducing individual agency.
+- Removed the rejected terminology from UI, documentation, runtime identifiers, scripts, tests, and source paths.
+- Migrated saved poisoning objectives to `attribution_resistance` while preserving mode behavior.
+
+## [0.13.2] - 2026-08-13
+
+- Set the default Emercoin NVS namespace to `worm:` and migrated the previous built-in `worm:benji:` default.
+- Consolidated WORM record resolution and prefix listing into one NVS name-or-prefix field.
+- Added an explained WORM object example using the reserved `.example` domain and explicit inspection-before-wiring comments.
+- Attached complete URLs transiently to current-session activity responses and omitted rows whose private URL mapping expired with an earlier browser session.
+- Kept persistent logs tokenized with no raw URLs.
+
+## [0.13.1] - 2026-08-13
+
+- Renamed the public protection levels to Essential, Balanced, and Active Data Poisoning.
+- Kept the existing baseline, moderate, and strict configuration values for backward compatibility.
+- Updated level descriptions to state plainly when selected tracking data is actively transformed.
+
+## [0.13.0] - 2026-08-12
+
+- Rebuilt the options page around one protection switch and three plain-language levels: Gentle, Balanced, and Strong.
+- Moved activity details and technical controls behind clear, optional disclosures.
+- Renamed implementation-facing labels while preserving the underlying protection modes and advanced capabilities.
+- Protection-level changes now save immediately and the page reports a calm, current protection state.
+- Simplified the extension name and description shown by the browser.
+
+## [0.12.3] - 2026-08-11
+
+- Kept the private token-to-URL lookup in extension session storage so full Event URLs survive Manifest V3 service-worker suspension.
+- Continued excluding raw URLs from persistent local logs, configuration exports, and packaged files.
+- Cleared session URL mappings together with Events and on browser restart.
+- Cleared unresolvable event rows once when upgrading from an older extension version.
+
+## [0.12.2] - 2026-08-11
+
+- Added a built-in YouTube compatibility boundary covering YouTube pages, embeds, media delivery, image assets, and API traffic.
+- Disabled page-world browser-surface patching on YouTube and YouTube NoCookie pages.
+- Excluded YouTube destinations and initiators from static query rewriting and analytics interception.
+- Refused Benji endpoint wiring against YouTube's critical service domains.
+
+## [0.12.1] - 2026-08-11
+
+- Acquires HTML and Offscreen 2D canvas contexts with `willReadFrequently: true` while preserving caller-supplied context attributes.
+- Prevents Chromium's repeated `getImageData` readback warning from being attributed to the canvas poisoning wrapper.
+- Forwards every `getImageData` argument, including optional pixel-format settings, to the native implementation.
+- Added a real-Brave verification covering repeated readbacks, retained context attributes, canvas export, and the absence of readback warnings.
+
+## [0.12.0] - 2026-08-11
+
+- Shows complete resolved URLs in Benji controls, Events, Live log, and Before/After metadata without abbreviating them; keyed URL tokens remain internal and persisted logs still contain no raw URL.
+- Wire Benji now creates and stores a WORM object containing the exact URL and its custom poisoning policy.
+- Added endpoint-specific controls for screen geometry, browser identity, direct identifiers, private URLs, geography, organizations, and reputation fields.
+- Added endpoint-specific replacement URL and organization-name values.
+- WORM `<poisoning>` policies now round-trip through XML, local binding storage, and the active beacon/fetch/XHR/WebSocket payload mutation path.
+- Internet Explorer request headers are applied only when browser-identity poisoning is enabled for that Benji URL.
+
+## [0.11.0] - 2026-08-11
+
+- Added read-only WORM endpoint object resolution and NVS prefix listings for Benji controls.
+- Emercoin reads now try the user's local Emercoin Core JSON-RPC endpoint first, then optionally fall back to `https://emerapi.info/graphql`.
+- Added a canonical WORM `<hub>`/`<node>` endpoint template with copy and download actions.
+- WORM records are inspected before use and require a separate Wire action; expired records cannot be wired.
+- Stores the local RPC password under a separate extension-local secret key that is never returned by configuration APIs or included in configuration exports.
+- Restricted the Emercoin integration to read-only `name_show` and `name_filter` calls.
+
+## [0.10.0] - 2026-08-11
+
+- Removed every extension-added request-body field, including objective, transform order, partition, cohort, timestamps, request IDs, jitter, activity, funnel, source, PII, and debugging markers.
+- Strict payload rewriting now changes only recognized values on keys that already exist in the intercepted body.
+- Preserves form key count, duplicate keys, ordering, and opaque values; untouched bodies are returned byte-for-byte.
+- Removed giveaway replacement text such as `Cohort Member`, `Cohort Activity`, `cohort-project`, and reserved cohort URLs.
+- Added real-browser JSON and form assertions proving the endpoint receives no self-identifying fields and the local Before/After records exactly match intercepted and transmitted bodies.
+
+## [0.9.0] - 2026-08-10
+
+- Fixed broad key matching that corrupted `browser_languages`, repository IDs/NWO values, repository booleans, and identity hashes into unrelated types.
+- Added typed transformations for repository IDs, repository owner/name values, booleans, hashes, edge regions, staff flags, browser languages, and fingerprint dimensions.
+- Replaced raw `topLevelSite::trackerOrigin` metadata with an opaque deterministic partition token.
+- Persona selection now excludes the host and intercepted timezone, UTC offset, locale, screen geometry, pixel ratio, and color depth.
+- Patched `Intl` default locale/timezone surfaces and `Date#getTimezoneOffset()` so page scripts cannot recover the host timezone through those APIs.
+- Removed locale, timezone, and full user-agent duplication from cohort metadata.
+- Suppressed Chromium-only hardware concurrency, device memory, and touch-point values rather than creating rare synthetic combinations.
+- Added real-browser assertions that the ephemeral Before value equals the intercepted body and After equals the body received by the endpoint.
+- Removed the unused alternate schema module from the web-accessible portable runtime so `injector.js` is the single poisoning implementation.
+
+## [0.8.0] - 2026-08-10
+
+- Made screen geometry the first explicit payload transform and record the order in `poise_transform_order`.
+- Replaces screen, browser, and viewport resolution fields with a deterministic synthetic profile guaranteed to differ from all resolutions observed in the original payload.
+- Added a coherent Internet Explorer 11 identity across Navigator surfaces, recursive payload fields, schema-specific query parameters, and cohort metadata.
+- Wired Benji endpoint DNR rules now set the actual outbound `User-Agent` request header to IE11 and remove Chromium User-Agent Client Hint headers.
+- Shapes pixel ratio, color depth, touch points, browser language arrays, timestamps, and timezone-offset fields to reduce residual fingerprint accuracy.
+
+## [0.7.0] - 2026-08-10
+
+- Replaced augmentation-only poisoning with recursive sanitization before cohort metadata is attached.
+- Rewrites private page/repository URLs, page titles, names, account identifiers, actor identifiers, email addresses, phone numbers, and organization fields.
+- Added deterministic high-standing trust, reputation, credit, social-credit, reliability, compliance, and generic score handling; risk and fraud scores are shaped downward.
+- Restricted synthetic geography to a positive allowlist of Canada, the United States, the United Kingdom, Australia, New Zealand, Germany, France, Japan, and Singapore.
+- Added an ephemeral before/after payload inspector. Sensitive comparisons use Chromium's in-memory extension session storage and are not persisted to disk.
+- Replaced persisted raw request and initiator URLs with keyed endpoint/source tokens and purged legacy raw URL logs on upgrade.
+- Configuration export now omits exact Benji endpoint bindings to prevent private paths from leaking into portable JSON files.
+- Removed duplicate fetch/XHR wrappers that could apply poisoning twice.
+
+## [0.6.0] - 2026-08-10
+
+- Added persistent Benji buttons wired to exact HTTP(S) endpoint paths.
+- Armed bindings force matching beacon, fetch, and XHR payloads through deterministic cohort poisoning.
+- Added DNR passage rules for armed endpoints while preserving higher-priority explicit blacklist blocks.
+- Added real observed-event state to each binding; button presses do not manufacture endpoint traffic or success records.
+- Added `Wire Benji` actions to captured event rows and included endpoint bindings in configuration export/import.
+
+## [0.5.0] - 2026-08-10
+
+- Reframed the extension around deterministic attribution resistance.
+- Added explicit strict-mode poisoning metadata:
+  - `poise_objective`
+  - `poise_partition`
+  - `poise_cohort`
+  - `poise_individual_signal`
+- Tied strict-mode payload shaping to `KEY::topLevelSite::trackerOrigin`.
+- Replaced old marker language with `poise_debug_marker`.
+- Removed non-runtime artifacts from the portable package.
+- Updated options and live logs to preserve full URLs instead of shortening them.
+- Documented browser-extension limits and the native capture/verifier boundary.
+
 ## [0.4.0] - 2026-02-07
 
 - Live Log (tab)
@@ -10,7 +229,7 @@ All notable changes to this project will be documented in this file.
 - Default profile
   - Default mode is now Strict + Data Poisoning (Options UI + default config).
 - Data poisoning (Strict mode)
-  - Opt-in meme banner injection into poisoned telemetry payloads.
+  - Opt-in debug marker injection into poisoned telemetry payloads.
   - Partitioned persona seeding to reduce cross-site correlation (top-level site + tracker origin).
   - Additional synthetic funnel / attribution fields to degrade profiling pipelines.
 

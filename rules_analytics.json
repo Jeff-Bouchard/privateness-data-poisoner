@@ -21,6 +21,11 @@
     },
     "condition": {
       "urlFilter": "|http*",
+      "excludedRequestDomains": [
+        "youtube.com","youtu.be","youtube-nocookie.com","googlevideo.com",
+        "ytimg.com","youtubei.googleapis.com","yt3.ggpht.com","yt3.googleusercontent.com"
+      ],
+      "excludedInitiatorDomains": ["youtube.com","youtube-nocookie.com"],
       "resourceTypes": [
         "main_frame","sub_frame","xmlhttprequest","script","image","stylesheet","font","media","other","ping"
       ]
@@ -40,6 +45,7 @@
         "connect.facebook.net","graph.facebook.com","snapads.com","cdn.branch.io","app.link",
         "track.adform.net","ib.adnxs.com","idsync.rlcdn.com","collector.github.com"
       ],
+      "excludedInitiatorDomains": ["youtube.com","youtube-nocookie.com"],
       "resourceTypes": ["ping","xmlhttprequest","image","script","other"]
     }
   },
@@ -54,10 +60,11 @@
       "regexFilter": "(?:^|\\/)collect(?:$|\\/)|\\/g\\/collect|\\/r\\/collect|\\/v1\\/batch|\\/events(?:$|\\/)|\\/track(?:$|\\/)|\\/pixel(?:$|\\/)|\\/p2(?:$|\\/)",
       "resourceTypes": ["ping","xmlhttprequest","image","other"],
       "excludedRequestDomains": [
-        "www.youtube.com","youtube.com","m.youtube.com",
+        "youtube.com","youtu.be","youtube-nocookie.com",
         "youtubei.googleapis.com","ytimg.com","i.ytimg.com",
         "googlevideo.com","yt3.ggpht.com","yt3.googleusercontent.com"
-      ]
+      ],
+      "excludedInitiatorDomains": ["youtube.com","youtube-nocookie.com"]
     }
   }
 ]

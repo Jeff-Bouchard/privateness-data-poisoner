@@ -42,13 +42,20 @@
       <ul>
         <li>We do not collect, receive, transmit, sell, rent, or share any personal or non‑personal user data.</li>
         <li>The extension does not send telemetry or analytics to us or any third party.</li>
+        <li>On an explicit WORM resolve or listing action, if local Emercoin Core is unavailable and public fallback is enabled, only the requested NVS name or listing prefix is sent to emerapi.info.</li>
         <li>We have no server‑side components for this extension’s operation.</li>
       </ul>
 
-      <h2>3) Local‑only operation</h2>
+      <p>While the NESS Suite page is open, the extension asks the configured Suite address (by default this computer) for its status. Opening the Suite through Skywire loads the configured Skywire page (by default skywire.dev, operated by Skycoin); the node address and any invite code follow <code>#</code> in the link and are not sent to that site.</p>
+<h2>3) Local‑only operation</h2>
       <ul>
         <li>Any operational state is stored locally in the browser (e.g., settings). We do not receive it.</li>
         <li>Optional diagnostic logs (when explicitly enabled by the user via Audit/Diagnostic mode) remain on device and never leave it.</li>
+        <li>Persisted event logs use keyed endpoint/source tokens instead of raw request or initiator URLs.</li>
+        <li>The Emercoin RPC password is stored separately in extension-local storage and excluded from configuration responses and exports.</li>
+        <li>Deletion desk case progress stays in extension-local storage and contains only a collector record ID, a user-selected status, and the local update time. It can be erased from the Deletion desk.</li>
+        <li>Before/after comparisons remain only in in-memory extension session storage and expire when the extension reloads or the browser restarts.</li>
+        <li>Legacy raw-URL log entries are converted to keyed tokens when the updated service worker starts.</li>
       </ul>
 
       <h2>4) Instant ON/OFF and deletion</h2>

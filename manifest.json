@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "Privateness.network — Data Protection",
-  "version": "0.4.0",
-  "minimum_chrome_version": "100",
-  "description": "Manifest V3 extension that mitigate telemetry and fingerprinting attack surfaces by blocking or data poisoning",
+  "name": "PrivateNESS",
+  "version": "0.22.0",
+  "minimum_chrome_version": "102",
+  "description": "Quiet, configurable privacy protection for everyday browsing.",
   "action": {
-    "default_title": "Privateness — Data Protection",
+    "default_title": "PrivateNESS",
     "default_icon": {
       "16": "ness200x200.png",
       "32": "ness200x200.png",
@@ -53,7 +53,6 @@
     {
       "resources": [
         "injector.js",
-        "schemas/adultPersona.js",
         "204.html"
       ],
       "matches": ["<all_urls>"]

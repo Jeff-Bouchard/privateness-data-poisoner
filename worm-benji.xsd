@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="unqualified">
+  <xs:simpleType name="strictBoolean">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="true"/>
+      <xs:enumeration value="false"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="httpUrl">
+    <xs:restriction base="xs:anyURI">
+      <xs:pattern value="https?://.+"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="displayName">
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+      <xs:maxLength value="200"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="tagList">
+    <xs:restriction base="xs:string">
+      <xs:maxLength value="500"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="organizationList">
+    <xs:restriction base="xs:string">
+      <xs:maxLength value="10000"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:element name="worm">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="hub" minOccurs="1" maxOccurs="1">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="node" minOccurs="1" maxOccurs="100">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="poisoning" minOccurs="1" maxOccurs="1">
+                      <xs:complexType>
+                        <xs:attribute name="screen-geometry" type="strictBoolean" use="required"/>
+                        <xs:attribute name="browser-identity" type="strictBoolean" use="required"/>
+                        <xs:attribute name="direct-identifiers" type="strictBoolean" use="required"/>
+                        <xs:attribute name="private-urls" type="strictBoolean" use="required"/>
+                        <xs:attribute name="geography" type="strictBoolean" use="required"/>
+                        <xs:attribute name="organizations" type="strictBoolean" use="required"/>
+                        <xs:attribute name="reputation" type="strictBoolean" use="required"/>
+                        <xs:attribute name="replacement-url" type="httpUrl" use="optional"/>
+                        <xs:attribute name="organization-names" type="organizationList" use="optional"/>
+                      </xs:complexType>
+                    </xs:element>
+                  </xs:sequence>
+                  <xs:attribute name="type" use="required" fixed="benji-endpoint"/>
+                  <xs:attribute name="name" type="displayName" use="required"/>
+                  <xs:attribute name="url" type="httpUrl" use="required"/>
+                  <xs:attribute name="tags" type="tagList" use="optional"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+            <xs:attribute name="type" use="required" fixed="privateness-benji"/>
+            <xs:attribute name="name" type="displayName" use="required"/>
+            <xs:attribute name="tags" type="tagList" use="optional"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="version" use="required" fixed="1"/>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

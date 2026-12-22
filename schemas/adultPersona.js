@@ -40,14 +40,44 @@ function buildPersona(rand) {
   return Object.freeze({
     locale: 'en-US',
     tz: 'UTC',
-    platform: rand() > 0.5 ? 'Win32' : 'X11',
-    ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36',
-    screen: { width: 1920, height: 1080 },
+    country: { code: 'US', name: 'United States' },
+    reputation: { standing: 'excellent', trustScore: 97, socialCreditScore: 960, creditScore: 825, riskScore: 3 },
+    platform: 'Win32',
+    browser: 'Internet Explorer',
+    browserVersion: '11.0',
+    engine: 'Trident/7.0',
+    ua: 'Mozilla/5.0 (Windows NT 6.1; Trident/7.0; rv:11.0) like Gecko',
+    screen: { width: 1024, height: 768 },
     // media/network
     bwKbps: Math.floor(3500 + rand() * 5500),
     bufHealth: Math.floor(45 + rand() * 75),
     playhead: Math.floor(20 + rand() * 600),
   });
+}
+
+function withDistinctScreen(persona, original, rand) {
+  const observed = new Set();
+  for (const match of String(original || '').matchAll(/(\d{3,5})\s*[xX*,]\s*(\d{3,5})/g)) {
+    observed.add(`${Number(match[1])}x${Number(match[2])}`);
+  }
+  try {
+    const params = new URL(original, location.href).searchParams;
+    const pairs = [['screen_width','screen_height'], ['browser_width','browser_height'], ['viewport_width','viewport_height']];
+    for (const [width, height] of pairs) {
+      if (params.has(width) && params.has(height)) observed.add(`${Number(params.get(width))}x${Number(params.get(height))}`);
+    }
+  } catch (e) {}
+  const candidates = [[1024,768], [1152,864], [1280,720], [1280,800], [1366,768], [1440,900], [1600,900]];
+  const start = Math.floor(rand() * candidates.length);
+  for (let index = 0; index < candidates.length; index++) {
+    const [width, height] = candidates[(start + index) % candidates.length];
+    if (!observed.has(`${width}x${height}`)) return Object.freeze({ ...persona, screen: { width, height } });
+  }
+  return Object.freeze({ ...persona, screen: { width: 1017, height: 763 } });
+}
+
+function syntheticPrivateUrl(rand) {
+  return `https://example.com/cohort/${Math.floor(rand() * 1e12).toString(36)}`;
 }
 
 // Helpers
@@ -133,8 +163,8 @@ function mutateYouTubeQoE(u, init, rand, persona) {
     const url = new URL(u, location.href);
     normalizeRegionParams(url);
     const params = url.searchParams;
-    params.set('cbr','Chrome');
-    params.set('cbrver', ['117.0.0.0','120.0.0.0','124.0.0.0','139.0.0.0'][Math.floor(rand()*4)]);
+    params.set('cbr','Internet Explorer');
+    params.set('cbrver', persona.browserVersion);
     params.set('cplatform','DESKTOP');
     params.set('cos', persona.platform === 'Win32' ? 'Win32' : 'X11');
     params.set('ab', ['A','B','C'][Math.floor(rand()*3)]);
@@ -157,7 +187,7 @@ function mutateFB(u, init, rand, persona) {
     normalizeRegionParams(url);
     const p = url.searchParams;
     const anonID = `fbp.${Math.floor(1000000000000 + rand()*8999999999999)}`;
-    p.set('dl', location.origin + '/');
+    p.set('dl', syntheticPrivateUrl(rand));
     p.set('dr', '');
     p.set('ua', persona.ua);
     p.set('fbp', anonID);
@@ -174,7 +204,8 @@ function mutateTikTok(u, init, rand, persona) {
     const url = new URL(u, location.href);
     normalizeRegionParams(url);
     const p = url.searchParams;
-    p.set('referer', location.origin + '/');
+    p.set('referer', syntheticPrivateUrl(rand));
+    p.set('country', persona.country.code);
     p.set('user_agent', persona.ua);
     p.set('timezone', persona.tz);
     p.set('screen_width', String(persona.screen.width));
@@ -192,7 +223,8 @@ function mutateGenericAnalytics(u, init, rand, persona) {
     const url = new URL(u, location.href);
     normalizeRegionParams(url);
     const p = url.searchParams;
-    if (p.has('dl')) p.set('dl', location.origin + '/');
+    if (p.has('dl')) p.set('dl', syntheticPrivateUrl(rand));
+    if (p.has('country')) p.set('country', persona.country.code);
     if (p.has('dr')) p.set('dr','');
     if (p.has('ul')) p.set('ul', persona.locale);
     if (p.has('sr')) p.set('sr', `${persona.screen.width}x${persona.screen.height}`);
@@ -206,7 +238,7 @@ const SCHEMAS = [
     test: (urlStr) => { try { const u = new URL(urlStr, location.href); return isYouTubeHost(u.hostname) && isYouTubeQoEPath(u.pathname); } catch { return false; } },
     mutate: (urlStr, init, origin, masterPassword = '') => {
       const rand = seededRandForOrigin(origin, masterPassword);
-      const persona = buildPersona(rand);
+      const persona = withDistinctScreen(buildPersona(rand), urlStr, rand);
       return mutateYouTubeQoE(urlStr, init, rand, persona);
     }
   },
@@ -215,7 +247,7 @@ const SCHEMAS = [
     test: (urlStr) => { try { const u = new URL(urlStr, location.href); return isFacebookHost(u.hostname) && isFBPixelPath(u.pathname); } catch { return false; } },
     mutate: (urlStr, init, origin, masterPassword = '') => {
       const rand = seededRandForOrigin(origin, masterPassword);
-      const persona = buildPersona(rand);
+      const persona = withDistinctScreen(buildPersona(rand), urlStr, rand);
       return mutateFB(urlStr, init, rand, persona);
     }
   },
@@ -224,7 +256,7 @@ const SCHEMAS = [
     test: (urlStr) => { try { const u = new URL(urlStr, location.href); return isTikTokHost(u.hostname) && isTikTokPixelPath(u.pathname); } catch { return false; } },
     mutate: (urlStr, init, origin, masterPassword = '') => {
       const rand = seededRandForOrigin(origin, masterPassword);
-      const persona = buildPersona(rand);
+      const persona = withDistinctScreen(buildPersona(rand), urlStr, rand);
       return mutateTikTok(urlStr, init, rand, persona);
     }
   },
@@ -233,7 +265,7 @@ const SCHEMAS = [
     test: (urlStr) => { try { const u = new URL(urlStr, location.href); return isGenericAnalyticsHost(u.hostname); } catch { return false; } },
     mutate: (urlStr, init, origin, masterPassword = '') => {
       const rand = seededRandForOrigin(origin, masterPassword);
-      const persona = buildPersona(rand);
+      const persona = withDistinctScreen(buildPersona(rand), urlStr, rand);
       return mutateGenericAnalytics(urlStr, init, rand, persona);
     }
   }

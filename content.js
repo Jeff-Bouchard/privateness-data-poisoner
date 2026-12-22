@@ -1,4 +1,4 @@
-// Privateness.network Data Protection MV3 - content.js (isolated world)
+// PrivateNESS Attribution Resistance - content.js (isolated world)
 // - Retrieves configuration and per-origin key from the service worker
 // - Injects the page-world patcher with a CSP-safe data bridge
 // - Strips tracking parameters from current URL and links
@@ -19,6 +19,24 @@
     // Protection OFF: do not inject, sanitize, or relay anything.
     return;
   }
+
+  const COMPATIBILITY_BYPASS_DOMAINS = [
+    'youtube.com', 'youtu.be', 'youtube-nocookie.com', 'googlevideo.com',
+    'ytimg.com', 'youtubei.googleapis.com', 'yt3.ggpht.com', 'yt3.googleusercontent.com'
+  ];
+  function isCompatibilityBypassHost(hostname) {
+    const host = String(hostname || '').toLowerCase().replace(/\.$/, '');
+    return COMPATIBILITY_BYPASS_DOMAINS.some(domain => host === domain || host.endsWith(`.${domain}`));
+  }
+
+  // Some applications rely on exact browser and request behavior across many
+  // cooperating origins. Leave those applications completely untouched.
+  if (isCompatibilityBypassHost(location.hostname)) return;
+
+  // The user's own NESS Suite and Skywire in a tab are applications they chose to open.
+  const suite = cfg.suite || {};
+  const suiteOrigins = [suite.localUrl, suite.deskUrl, suite.meshAddress ? `http://${suite.meshAddress}` : ''];
+  if (suiteOrigins.includes(location.origin)) return;
 
   // Helpers to mirror whitelist semantics from injector: 
   // - Domain entries apply to base domain + subdomains

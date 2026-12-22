@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-- Extension manifest: MV3 (Chrome/Brave). Minimum Chrome version: 100.
+- Extension manifest: MV3 (Chrome/Brave). Minimum Chrome version: 102.
 
 ## Our Stance
 

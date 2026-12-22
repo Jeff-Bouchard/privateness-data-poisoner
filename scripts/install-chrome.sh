@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Privateness.network Data Poisoner: Active Warfare MV3 — Chrome loader
+# PrivateNESS Attribution Resistance - Chrome loader
 # Loads unpacked extension into Chrome (Windows Git Bash + Linux)
 
 set -euo pipefail
