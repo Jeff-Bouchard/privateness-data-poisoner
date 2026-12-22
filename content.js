@@ -8,7 +8,7 @@
     return new Promise(res => chrome.runtime.sendMessage(msg, res));
   }
 
-  const [{ ok: okCfg, config }, { ok: okKey, key }] = await Promise.all([
+  const [{ ok: okCfg, config, identity }, { ok: okKey, key }] = await Promise.all([
     sendToSW({ type: 'GET_CONFIG' }),
     sendToSW({ type: 'GET_PER_ORIGIN_KEY', origin: location.origin })
   ]);
@@ -147,7 +147,7 @@
     const bridge = document.createElement('meta');
     bridge.id = '__MAX_POISE_DATA';
     try {
-      bridge.setAttribute('data-cfg', JSON.stringify(cfg));
+      bridge.setAttribute('data-cfg', JSON.stringify({ ...cfg, browserIdentity: identity }));
       bridge.setAttribute('data-key', perOriginKey);
       bridge.setAttribute('data-tab-id', tabId); // pass tabId to page world
     } catch {}

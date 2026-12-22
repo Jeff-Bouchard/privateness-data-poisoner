@@ -37,9 +37,10 @@ If a screen or artifact displays simulated content, it must be clearly labeled D
 - Injects `injector.js` at `document_start` so page-world APIs can be patched before most site scripts run.
 - Applies screen geometry first. Every transformed payload receives a deterministic synthetic resolution that is guaranteed not to equal any resolution observed in that original payload.
 - Presents a coherent blend-in identity across Navigator fields, payload browser fields, WebGL vendor/renderer strings, User-Agent Client Hints, and wired Benji endpoint request headers. The synthetic client is the most common plausible one in the target population, never a rare or legacy one: anonymity is the size of the crowd you are inside, so a near-extinct identity would shrink the anonymity set toward one. Low-entropy client hints are set to values consistent with the advertised User-Agent rather than removed, because a Chromium client that sends no `sec-ch-ua` is rarer than one that sends the ordinary values.
-- Excludes the host browser's real timezone, UTC offset, locale, screen dimensions, pixel ratio, and color depth when selecting a synthetic profile.
+- Excludes the host browser's real timezone, UTC offset, screen dimensions, and pixel ratio when selecting a synthetic profile. Language is `en-US` for every user.
+- Takes the browser name and version from the browser it runs in: Brave presents Brave, and stays current when Brave updates.
 - Uses synthetic IANA timezone profiles without daylight-saving transitions so timezone names and offsets cannot contradict each other seasonally.
-- Suppresses Chromium-only CPU, device-memory, and touch disclosures instead of manufacturing rare combinations that would create a new fingerprint.
+- Presents the same ordinary CPU, memory, touch, and color-depth values for every user, because a browser that reports none is itself rare.
 - Adds deterministic noise/clamps to fingerprinting surfaces: canvas, WebGL, audio, high-resolution timers, Date, Navigator, Intl, screen metrics, NetworkInformation, storage, and referrer.
 - Acquires 2D canvas contexts with Chromium's frequent-readback hint before applying canvas noise, avoiding repeated-readback performance warnings while retaining supplied context attributes.
 - In Strict mode, mutates selected `sendBeacon`, `fetch`, `XMLHttpRequest`, and WebSocket telemetry payloads before they leave the page.

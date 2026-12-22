@@ -273,40 +273,22 @@
       return mulberry32(s);
     } catch { return rand; }
   }
+  // The browser identity comes from the service worker (getBrowserIdentity), which also writes it
+  // into wired request headers, so page, payload and headers cannot disagree. Language is the same
+  // for every user of this extension: en-US, as in those headers.
+  // Without the bridge, keep the browser's own values so the other protections still run.
+  const ownBrands = (navigator.userAgentData && navigator.userAgentData.brands) || [];
+  const ownMajor = (/Chrome\/(\d+)/.exec(navigator.userAgent) || [])[1] || '';
+  const IDENTITY = CFG.browserIdentity || { major: ownMajor, userAgent: navigator.userAgent, brands: ownBrands, fullVersionList: ownBrands, fullVersion: ownMajor, languages: ['en-US'] };
+  const COHORT_LOCALE = 'en-US';
   // Geography archetypes are restricted to the positive country allowlist.
   const PERSONA_ARCHETYPES = [
-    { locale:'en-US', tz:'America/Phoenix', region:'phx', country:{code:'US',name:'United States',city:'Phoenix'} },
-    { locale:'en-AU', tz:'Australia/Brisbane', region:'bne', country:{code:'AU',name:'Australia',city:'Brisbane'} },
-    { locale:'en-CA', tz:'America/Regina', region:'yqr', country:{code:'CA',name:'Canada',city:'Regina'} },
-    { locale:'ja-JP', tz:'Asia/Tokyo', region:'nrt', country:{code:'JP',name:'Japan',city:'Tokyo'} },
-    { locale:'en-SG', tz:'Asia/Singapore', region:'sin', country:{code:'SG',name:'Singapore',city:'Singapore'} }
+    { locale:COHORT_LOCALE, tz:'America/Phoenix', region:'phx', country:{code:'US',name:'United States',city:'Phoenix'} },
+    { locale:COHORT_LOCALE, tz:'Australia/Brisbane', region:'bne', country:{code:'AU',name:'Australia',city:'Brisbane'} },
+    { locale:COHORT_LOCALE, tz:'America/Regina', region:'yqr', country:{code:'CA',name:'Canada',city:'Regina'} },
+    { locale:COHORT_LOCALE, tz:'Asia/Tokyo', region:'nrt', country:{code:'JP',name:'Japan',city:'Tokyo'} },
+    { locale:COHORT_LOCALE, tz:'Asia/Singapore', region:'sin', country:{code:'SG',name:'Singapore',city:'Singapore'} }
   ];
-  // Blend-in cohort. Anonymity is the size of the crowd you are inside, so the
-  // synthetic identity must be the MOST common plausible one, never a rare or
-  // legacy one. A near-extinct UA (IE11 was used here previously) shrinks the
-  // anonymity set to approximately one and, worse, contradicts the observable
-  // behaviour of the real engine -- which marks the client as lying rather
-  // than as an unusual user, a far more durable signal than any single
-  // fingerprint bit.
-  //
-  // Major version is deliberately coarse and lagging: it must match a large
-  // installed base, not the newest release. Review quarterly.
-  const BLEND_CHROME_MAJOR = '140';
-  const BLEND_PLATFORMS = [
-    // Windows only: the wired-request headers in service_worker.js are one fixed Windows
-    // identity, and a page that says macOS while its request says Windows gives itself away.
-    { platform:'Win32',   uaPlatform:'Windows', uaOS:'Windows NT 10.0; Win64; x64', weight:100 }
-  ];
-  function blendUA(osToken){
-    return 'Mozilla/5.0 (' + osToken + ') AppleWebKit/537.36 (KHTML, like Gecko) '
-         + 'Chrome/' + BLEND_CHROME_MAJOR + '.0.0.0 Safari/537.36';
-  }
-  function pickBlendPlatform(r){
-    const total = BLEND_PLATFORMS.reduce((a,b)=>a+b.weight,0);
-    let v = r() * total;
-    for (const p of BLEND_PLATFORMS){ v -= p.weight; if (v < 0) return p; }
-    return BLEND_PLATFORMS[0];
-  }
   const SYNTHETIC_SCREEN_PROFILES = [
     { width: 1024, height: 768 },
     { width: 1152, height: 864 },
@@ -323,14 +305,13 @@
   function buildPersona(rfn){
     const r = rfn || rand;
     const arch = PERSONA_ARCHETYPES[Math.floor(r() * PERSONA_ARCHETYPES.length)];
-    const plat = pickBlendPlatform(r);
     return {
       ...arch,
-      platform: plat.platform,
-      uaPlatform: plat.uaPlatform,
-      ua: blendUA(plat.uaOS),
+      platform: 'Win32',
+      uaPlatform: 'Windows',
+      ua: IDENTITY.userAgent,
       browser: 'Chrome',
-      browserVersion: BLEND_CHROME_MAJOR + '.0.0.0',
+      browserVersion: IDENTITY.major + '.0.0.0',
       engine: 'Blink'
     };
   }
@@ -444,7 +425,6 @@
     const candidates = PERSONA_ARCHETYPES.filter(candidate =>
       !observed.timezones.has(candidate.tz) &&
       !observed.offsets.has(TIMEZONE_OFFSETS_SECONDS[candidate.tz] ?? 0) &&
-      !observed.locales.has(candidate.locale) &&
       !observed.countries.has(candidate.country.code) &&
       !observed.regions.has(candidate.region)
     );
@@ -464,10 +444,12 @@
     }
     const fingerprint = {
       pixelRatio: distinctNumber([1,1.25,1.5,2], observed.pixelRatios, HOST_FINGERPRINT.pixelRatio, r),
-      colorDepth: distinctNumber([16,24,32], observed.colorDepths, HOST_FINGERPRINT.colorDepth, r),
-      hardwareConcurrency: null,
-      deviceMemory: null,
-      touchPoints: null
+      // One ordinary Windows PC, the same for everyone. Brave always reports these, so a missing
+      // or odd value would stand out.
+      colorDepth: 24,
+      hardwareConcurrency: 8,
+      deviceMemory: 8,
+      touchPoints: 0
     };
     return withDistinctScreen({ ...persona, ...arch, ...fingerprint }, originalPayload, r);
   }
@@ -489,7 +471,7 @@
     max_touch_points: HOST_FINGERPRINT.touchPoints
   }, pagePersonaRandom);
   function cloneInit(init){ const copy = Object.assign({}, (init||{})); if (init && init.headers) copy.headers = new Headers(init.headers instanceof Headers ? init.headers : init.headers); else copy.headers = new Headers(); return copy; }
-  function applyPersonaToInitHeaders(init, persona){ const ni = cloneInit(init); ni.headers.set('Accept-Language', (persona.locale||'en-US') + ',en;q=0.8'); ['Sec-CH-UA-Platform','Sec-CH-UA-Platform-Version','Sec-CH-UA-Arch','Sec-CH-UA-Model','Sec-CH-UA-Full-Version','Sec-CH-UA-Full-Version-List','Sec-CH-UA-WoW64'].forEach(h=>ni.headers.delete(h)); return ni; }
+  function applyPersonaToInitHeaders(init, persona){ const ni = cloneInit(init); if (HOST_FINGERPRINT.locales[0] !== 'en-US') ni.headers.set('Accept-Language', 'en-US,en;q=0.9'); ['Sec-CH-UA-Platform','Sec-CH-UA-Platform-Version','Sec-CH-UA-Arch','Sec-CH-UA-Model','Sec-CH-UA-Full-Version','Sec-CH-UA-Full-Version-List','Sec-CH-UA-WoW64'].forEach(h=>ni.headers.delete(h)); return ni; }
   function normalizeRegionParams(u){ try { const p=u.searchParams; ['gl','gr','geo','market','country','region'].forEach(k=>p.has(k)&&p.delete(k)); if (p.has('hl')) p.set('hl','en'); if (p.has('language')) p.set('language','en-US'); if (p.has('timezone')) p.set('timezone','UTC'); } catch {} return u; }
   function tryMutateBody(init, mutateKV){
     if (!init) return init;
@@ -699,34 +681,16 @@
     try {
       const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
       if (conn){
-        const networkProfile = (MODE === 'baseline') ? {
-          effectiveType: '4g',
-          rtt: 70,
-          downlink: 50,
-          saveData: false
-        } : (MODE === 'moderate') ? {
-          effectiveType: '3g',
-          rtt: 200,
-          downlink: 5,
-          saveData: false
-        } : {
-          effectiveType: '2g',
-          rtt: 800,
-          downlink: 1,
-          saveData: true
-        };
+        // Values Chrome itself reports on an ordinary fast line: rtt in steps of 50, downlink capped at 10.
+        // Brave has no navigator.connection, so this applies to other Chromium browsers.
+        const networkProfile = { effectiveType: '4g', rtt: 50, downlink: 10, saveData: false };
         for (const [k,v] of Object.entries(networkProfile)){
           try { Object.defineProperty(conn, k, { configurable: true, get(){ return v; } }); } catch {}
         }
       }
     } catch {}
 
-    // Plugins/mimeTypes neutralization
-    try {
-      const emptyArrayLike = () => ({ length: 0, item: () => null, namedItem: () => null, refresh: () => {} });
-      try { Object.defineProperty(navigator, 'plugins', { configurable: true, get(){ return emptyArrayLike(); } }); } catch {}
-      try { Object.defineProperty(navigator, 'mimeTypes', { configurable: true, get(){ return emptyArrayLike(); } }); } catch {}
-    } catch {}
+    // navigator.plugins and mimeTypes stay as they are: Brave randomizes them itself, Chrome gives every user the same list.
 
   } catch {}
 
@@ -846,7 +810,7 @@
     if (policy.browserIdentity && /(^|_)(hardware_concurrency|cpu_count|logical_processors)(_|$)/.test(K)) return profile.hardwareConcurrency;
     if (policy.browserIdentity && /(^|_)(device_memory|memory_gb)(_|$)/.test(K)) return profile.deviceMemory;
     if (policy.browserIdentity && /(^|_)(touch_points|max_touch_points)(_|$)/.test(K)) return profile.touchPoints;
-    if (policy.browserIdentity && /(^|_)(browser_languages|languages)(_|$)/.test(K)) return `${profile.locale},en`;
+    if (policy.browserIdentity && /(^|_)(browser_languages|languages)(_|$)/.test(K)) return IDENTITY.languages.join(',');
     if (policy.browserIdentity && /(^|_)(user_agent|useragent|browser_ua|ua)(_|$)/.test(K)) return profile.ua;
     if (policy.browserIdentity && /(^|_)(browser_version|browserversion)(_|$)/.test(K)) return profile.browserVersion;
     if (policy.browserIdentity && /(^|_)(browser|browser_name)(_|$)/.test(K)) return profile.browser;
@@ -889,7 +853,7 @@
     const r = rfn || rand;
     const profile = persona || buildPersona(r);
     const normalizedKey = String(key || '').toLowerCase();
-    if (Array.isArray(value) && normalizedPoisoningPolicy(poisoning).browserIdentity && /(^|_)(browser_languages|languages)(_|$)/.test(normalizedKey)) return [profile.locale, 'en'];
+    if (Array.isArray(value) && normalizedPoisoningPolicy(poisoning).browserIdentity && /(^|_)(browser_languages|languages)(_|$)/.test(normalizedKey)) return [...IDENTITY.languages];
     if (Array.isArray(value)) return value.map(item => sanitizeTelemetry(item, r, profile, key, poisoning));
     if (value && typeof value === 'object') {
       const out = {};
@@ -1055,16 +1019,16 @@
   try {
     if (CFG.modules?.navigatorClamp !== false) {
       const navigatorProfile = {
-        hardwareConcurrency: undefined,
-        deviceMemory: undefined,
+        hardwareConcurrency: PAGE_PERSONA.hardwareConcurrency,
+        deviceMemory: PAGE_PERSONA.deviceMemory,
         platform: PAGE_PERSONA.platform,
         language: PAGE_PERSONA.locale,
-        languages: [PAGE_PERSONA.locale,'en'],
+        languages: Object.freeze([...IDENTITY.languages]),
         userAgent: PAGE_PERSONA.ua,
         appName: 'Netscape',
         appVersion: PAGE_PERSONA.ua.replace(/^Mozilla\//, ''),
         vendor: 'Google Inc.',
-        maxTouchPoints: undefined
+        maxTouchPoints: PAGE_PERSONA.touchPoints
       };
       for (const [k,v] of Object.entries(navigatorProfile)) {
         if (k in navigator) {
@@ -1076,30 +1040,18 @@
       // consistent low-entropy brand set that agrees with the UA string.
       try {
         if ('userAgentData' in navigator && navigator.userAgentData) {
-          const brands = [
-            { brand: 'Chromium',            version: BLEND_CHROME_MAJOR },
-            { brand: 'Google Chrome',       version: BLEND_CHROME_MAJOR },
-            { brand: 'Not?A_Brand',         version: '24' }
-          ];
-          const uad = {
-            brands,
-            mobile: false,
-            platform: PAGE_PERSONA.uaPlatform || 'Windows',
-            getHighEntropyValues(hints){
-              const out = { brands, mobile:false, platform: PAGE_PERSONA.uaPlatform || 'Windows' };
-              for (const h of (hints||[])) {
-                if (h === 'architecture')     out.architecture = 'x86';
-                else if (h === 'bitness')     out.bitness = '64';
-                else if (h === 'model')       out.model = '';
-                else if (h === 'platformVersion') out.platformVersion = '10.0.0';
-                else if (h === 'uaFullVersion')   out.uaFullVersion = BLEND_CHROME_MAJOR + '.0.0.0';
-                else if (h === 'fullVersionList') out.fullVersionList = brands;
-                else if (h === 'wow64')       out.wow64 = false;
-              }
-              return Promise.resolve(out);
-            },
-            toJSON(){ return { brands, mobile:false, platform: PAGE_PERSONA.uaPlatform || 'Windows' }; }
+          const low = () => ({ brands: IDENTITY.brands.map(b => ({ ...b })), mobile: false, platform: PAGE_PERSONA.uaPlatform });
+          const high = {
+            architecture: 'x86', bitness: '64', model: '', platformVersion: '10.0.0', wow64: false, formFactors: ['Desktop'],
+            uaFullVersion: IDENTITY.fullVersion, fullVersionList: IDENTITY.fullVersionList
           };
+          const uad = Object.create(Object.getPrototypeOf(navigator.userAgentData), {
+            brands: { get(){ return low().brands; } },
+            mobile: { get(){ return false; } },
+            platform: { get(){ return PAGE_PERSONA.uaPlatform; } },
+            getHighEntropyValues: { value: hints => Promise.resolve({ ...low(), ...Object.fromEntries([...(hints || [])].filter(h => h in high).map(h => [h, structuredClone(high[h])])) }) },
+            toJSON: { value: () => low() }
+          });
           Object.defineProperty(navigator, 'userAgentData', {
             configurable: true,
             get(){ return uad; }
@@ -1210,13 +1162,13 @@
         const getParameter = gl.getParameter.bind(gl);
         gl.getParameter = function(p){
           try {
-            // Report the most common GPU string in the target cohort, not a
-            // legacy or exotic one. "Microsoft Corporation / IE11 Direct3D 11"
-            // was used previously; it is near-extinct in current populations
-            // and contradicts a Blink UA, which distinguishes rather than
-            // blends. Review these strings alongside BLEND_CHROME_MAJOR.
-            if (p === 37446 /* UNMASKED_VENDOR_WEBGL */) return 'Google Inc. (Intel)';
-            if (p === 37447 /* UNMASKED_RENDERER_WEBGL */) return 'ANGLE (Intel, Intel(R) UHD Graphics (0x00009A60) Direct3D11 vs_5_0 ps_5_0, D3D11)';
+            // One common Intel graphics card, for every user. Without the debug extension the
+            // browser answers null, and that stays null.
+            const real = getParameter(p);
+            if (real == null) return real;
+            if (p === 37445 /* UNMASKED_VENDOR_WEBGL */) return 'Google Inc. (Intel)';
+            if (p === 37446 /* UNMASKED_RENDERER_WEBGL */) return 'ANGLE (Intel, Intel(R) UHD Graphics (0x00009A60) Direct3D11 vs_5_0 ps_5_0, D3D11)';
+            return real;
           } catch {}
           return getParameter(p);
         };

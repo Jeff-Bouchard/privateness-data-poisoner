@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PrivateNESS",
-  "version": "0.22.0",
+  "version": "0.22.1",
   "minimum_chrome_version": "102",
   "description": "Quiet, configurable privacy protection for everyday browsing.",
   "action": {

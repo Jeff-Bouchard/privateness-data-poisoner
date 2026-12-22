@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.22.1] - 2026-12-21
+
+- In Brave, the extension now presents Brave: name, version, language list and `Sec-GPC` all match what Brave itself sends. 0.22.0 claimed Google Chrome 140 while Brave's ordinary requests said Brave 159.
+- Name and version are read from the running browser in one place, used by page, payload and wired request headers, so they stay current when Brave updates.
+- Fixed the graphics card codes, which were off by one: sites asking for the maker received the real one, and the model answer was not a model name.
+- Every user now presents the same language, `en-US`. Before, a page could say `ja-JP` while its wired request said `en-US`.
+- CPU count (8), memory (8), touch points (0) and color depth (24) now have ordinary values. They were missing or unusual, which no real Brave on Windows does.
+- The plugin list is left to the browser: Brave randomizes it itself. An emptied list stood out.
+- Network information uses values Chromium can report. Brave does not expose it at all.
+- Wired requests keep the `Sec-Fetch-*`, `Priority` and `Sec-GPC` headers Brave sends, and carry client hints only to secure addresses.
+- Fixed activity log entries overwriting each other when two arrived together. A delivered counterplay could be missing from the log, although the data had been transformed.
+
 ## [0.22.0] - 2026-12-21
 
 - Added the NESS Suite page: one Connect button that opens the user's own Suite on this computer, or through Skywire in a tab when it is elsewhere.

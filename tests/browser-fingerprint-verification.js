@@ -71,7 +71,7 @@ const server = http.createServer((request, response) => {
     response.end(`<!doctype html><meta charset="utf-8"><title>Privateness browser verification</title>
       <script>
       (async () => {
-        for (let attempt = 0; attempt < 100 && !navigator.userAgent.includes('Chrome/140.0.0.0'); attempt++) {
+        for (let attempt = 0; attempt < 100 && navigator.userAgent.includes('HeadlessChrome'); attempt++) {
           await new Promise(resolve => setTimeout(resolve, 50));
         }
         const payload = ${JSON.stringify(fixturePayload)};
@@ -104,7 +104,7 @@ const server = http.createServer((request, response) => {
   const context = await chromium.launchPersistentContext(profilePath, {
     executablePath: chromePath,
     headless: true,
-    args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`]
+    args: ['--enable-unsafe-swiftshader', `--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`]
   });
   try {
     let workers = context.serviceWorkers();
@@ -129,9 +129,13 @@ const server = http.createServer((request, response) => {
     ]);
     const body = JSON.parse(request.body);
     const transformed = body.request_context;
+    const isBrave = await page.evaluate(() => 'brave' in navigator);
+    const languages = isBrave ? ['en-US'] : ['en-US', 'en'];
     const observed = new Set(['1920x1056', '2133x1027']);
 
-    assert.match(transformed.user_agent, /^Mozilla\/5\.0 \([^)]+\) AppleWebKit\/537\.36 \(KHTML, like Gecko\) Chrome\/140\.0\.0\.0 Safari\/537\.36$/);
+    // The version must be the running browser's own, because its other requests already carry it.
+    const major = context.browser() ? context.browser().version().split('.')[0] : await options.evaluate(() => /Chrome\/(\d+)/.exec(navigator.userAgent)[1]);
+    assert.equal(transformed.user_agent, `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`);
     assert.equal(transformed.screen_resolution, transformed.browser_resolution);
     assert.equal(observed.has(transformed.screen_resolution), false);
     assert.notEqual(transformed.timestamp, 1786430666350);
@@ -140,22 +144,21 @@ const server = http.createServer((request, response) => {
     assert.notEqual(transformed.timezone, 'America/Toronto');
     assert.notEqual(transformed.timezone, hostTimezone);
     assert.equal(transformed.tz_seconds, offsetForTimezone(transformed.timezone, transformed.timestamp));
-    assert.notEqual(transformed.browser_languages, 'Internet Explorer');
-    assert.notEqual(transformed.browser_languages, 'en-US,en');
+    assert.equal(transformed.browser_languages, languages.join(','));
     assert.notEqual(transformed.pixel_ratio, 1);
-    assert.notEqual(transformed.color_depth, 24);
-    assert.equal(transformed.hardware_concurrency, null);
-    assert.equal(transformed.device_memory, null);
-    assert.equal(transformed.max_touch_points, null);
+    assert.equal(transformed.color_depth, 24);
+    assert.equal(transformed.hardware_concurrency, 8);
+    assert.equal(transformed.device_memory, 8);
+    assert.equal(transformed.max_touch_points, 0);
     assert.deepEqual(Object.keys(body).sort(), Object.keys(fixturePayload).sort());
     assert.equal(Object.hasOwn(body, 'meta'), false);
     assert.doesNotMatch(request.body, /poise|cohort|attribution_resistance|suppressed_by/i);
     assert.equal(request.headers['user-agent'], transformed.user_agent);
-    assert.equal(request.headers['accept-language'], 'en-US,en;q=0.9');
-    assert.match(request.headers['sec-ch-ua'], /"Google Chrome";v="140"/);
+    assert.match(request.headers['accept-language'], /^en-US,en;q=0\.\d$/);
+    assert.equal(request.headers['sec-gpc'], isBrave ? '1' : undefined);
     assert.equal(request.headers['sec-ch-ua-platform'], '"Windows"');
-    assert.equal(request.headers['sec-fetch-site'], undefined);
-    assert.equal(request.headers['sec-fetch-mode'], undefined);
+    assert.equal(request.headers['sec-fetch-site'], 'same-origin');
+    assert.equal(request.headers['sec-fetch-mode'], 'cors');
 
     const repository = body.page_views[0].context;
     assert.match(repository.actor_hash, /^[0-9a-f]{64}$/);
@@ -170,9 +173,20 @@ const server = http.createServer((request, response) => {
     assert.equal(repository.region_edge, repository.region_render);
     assert.equal(repository.staff, 'true');
 
-    const browserSurface = await page.evaluate(() => ({
+    const browserSurface = await page.evaluate(async () => ({
       userAgent: navigator.userAgent,
-      userAgentData: navigator.userAgentData,
+      userAgentData: navigator.userAgentData.toJSON(),
+      highEntropy: await navigator.userAgentData.getHighEntropyValues(['fullVersionList', 'uaFullVersion', 'platformVersion']),
+      languages: [...navigator.languages],
+      plugins: navigator.plugins.length,
+      webgl: (() => {
+        const gl = document.createElement('canvas').getContext('webgl');
+        if (!gl) return null;
+        const locked = gl.getParameter(37446);
+        const info = gl.getExtension('WEBGL_debug_renderer_info');
+        return { locked, vendor: gl.getParameter(info.UNMASKED_VENDOR_WEBGL), renderer: gl.getParameter(info.UNMASKED_RENDERER_WEBGL) };
+      })(),
+      connection: navigator.connection && { rtt: navigator.connection.rtt, downlink: navigator.connection.downlink, effectiveType: navigator.connection.effectiveType },
       width: screen.width,
       height: screen.height,
       pixelRatio: devicePixelRatio,
@@ -186,14 +200,28 @@ const server = http.createServer((request, response) => {
     }));
     assert.equal(browserSurface.userAgent, transformed.user_agent);
     assert.equal(browserSurface.userAgentData.platform, 'Windows');
-    assert.ok(browserSurface.userAgentData.brands.some(b => b.brand === 'Google Chrome' && b.version === '140'));
+    // Page and wired request must present the same brands, version and language.
+    assert.equal(request.headers['sec-ch-ua'], browserSurface.userAgentData.brands.map(b => `"${b.brand}";v="${b.version}"`).join(', '));
+    assert.ok(browserSurface.userAgentData.brands.some(b => b.brand === (isBrave ? 'Brave' : 'Chromium') && b.version === major));
+    const chromeFull = browserSurface.highEntropy.fullVersionList.find(b => b.brand === 'Chromium').version;
+    assert.match(chromeFull, new RegExp(`^${major}\\.\\d+\\.\\d+\\.\\d+$`));
+    assert.equal(browserSurface.highEntropy.uaFullVersion, chromeFull);
+    assert.deepEqual(browserSurface.languages, languages);
+    assert.equal(browserSurface.locale, 'en-US');
+    assert.ok(browserSurface.plugins >= 5);
+    if (isBrave) assert.equal(browserSurface.connection, undefined);
+    else assert.deepEqual(browserSurface.connection, { rtt: 50, downlink: 10, effectiveType: '4g' });
+    assert.ok(browserSurface.webgl, 'WebGL must be available for this check');
+    assert.equal(browserSurface.webgl.locked, null);
+    assert.equal(browserSurface.webgl.vendor, 'Google Inc. (Intel)');
+    assert.match(browserSurface.webgl.renderer, /^ANGLE \(Intel, Intel\(R\) UHD Graphics/);
     assert.notEqual(browserSurface.timezone, hostTimezone);
     assert.notEqual(browserSurface.offsetSeconds, hostOffsetSeconds);
     assert.notEqual(browserSurface.pixelRatio, 1);
-    assert.notEqual(browserSurface.colorDepth, 24);
-    assert.equal(browserSurface.hardwareConcurrency, undefined);
-    assert.equal(browserSurface.deviceMemory, undefined);
-    assert.equal(browserSurface.touchPoints, undefined);
+    assert.equal(browserSurface.colorDepth, 24);
+    assert.equal(browserSurface.hardwareConcurrency, 8);
+    assert.equal(browserSurface.deviceMemory, 8);
+    assert.equal(browserSurface.touchPoints, 0);
 
     const formBefore = 'blob=U29tZU9wYXF1ZVZhbHVl&screen_resolution=1920x1056&timezone=America%2FToronto';
     await page.evaluate(async body => {

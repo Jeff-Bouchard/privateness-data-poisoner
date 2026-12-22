@@ -70,6 +70,29 @@ const DEFAULT_CONFIG = {
   ]
 };
 
+// The one browser identity used everywhere: page, payload and wired request headers.
+// Name and version are the browser's own (Brave says Brave), because its ordinary requests
+// already carry them and any other claim would contradict those. The system is always Windows.
+let BROWSER_IDENTITY = null;
+async function getBrowserIdentity() {
+  if (BROWSER_IDENTITY) return BROWSER_IDENTITY;
+  const major = (/Chrome\/(\d+)/.exec(navigator.userAgent) || [])[1];
+  const brands = navigator.userAgentData?.brands || [];
+  let high = {};
+  try { high = await navigator.userAgentData.getHighEntropyValues(['fullVersionList', 'uaFullVersion']); } catch {}
+  BROWSER_IDENTITY = {
+    major: major || '',
+    // Not Chromium (Firefox for Android): keep its own name.
+    userAgent: major ? `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36` : navigator.userAgent,
+    brands,
+    fullVersionList: high.fullVersionList || brands,
+    fullVersion: high.uaFullVersion || '',
+    // Brave shows pages a single language; Chrome shows the list.
+    languages: brands.some(b => b.brand === 'Brave') ? ['en-US'] : ['en-US', 'en']
+  };
+  return BROWSER_IDENTITY;
+}
+
 const COMPATIBILITY_BYPASS_DOMAINS = [
   'youtube.com', 'youtu.be', 'youtube-nocookie.com', 'googlevideo.com',
   'ytimg.com', 'youtubei.googleapis.com', 'yt3.ggpht.com', 'yt3.googleusercontent.com'
@@ -88,6 +111,14 @@ const EPHEMERAL_COMPARISONS = new Map();
 const ENDPOINT_SESSION_KEY = 'ephemeral_endpoints';
 const COMPARISON_INDEX_KEY = 'ephemeral_comparison_index';
 let endpointSessionWrite = Promise.resolve();
+// Log changes read, edit and write back, so they run one at a time. Two at once lost entries.
+// Never call one inOrder function from inside another: the inner one would wait forever.
+let logWrites = Promise.resolve();
+function inOrder(change){
+  const run = logWrites.then(change);
+  logWrites = run.catch(() => {});
+  return run;
+}
 
 function rememberEphemeral(map, key, value, limit = 100){
   map.set(key, value);
@@ -158,7 +189,7 @@ async function privateRequestDescriptor(url, initiator, method){
   return { endpointId, sourceId, method: method || 'N/A' };
 }
 
-async function rememberComparison(comparisonId, comparison){
+async function rememberComparison(comparisonId, comparison){ return inOrder(async () => {
   rememberEphemeral(EPHEMERAL_COMPARISONS, comparisonId, comparison);
   try {
     if (!chrome.storage.session) return;
@@ -169,7 +200,7 @@ async function rememberComparison(comparisonId, comparison){
     if (expired.length) await chrome.storage.session.remove(expired);
     await chrome.storage.session.set({ [`comparison:${comparisonId}`]: comparison, [COMPARISON_INDEX_KEY]: next });
   } catch {}
-}
+}); }
 
 async function getComparison(comparisonId){
   const inMemory = EPHEMERAL_COMPARISONS.get(comparisonId);
@@ -198,9 +229,11 @@ async function getTabThreats(){
   try { const { tab_threats = {} } = await chrome.storage.local.get(TAB_THREATS_KEY); return (typeof tab_threats === 'object' && tab_threats) ? tab_threats : {}; } catch { return {}; }
 }
 async function setTabThreats(map){ try { await chrome.storage.local.set({ [TAB_THREATS_KEY]: map||{} }); } catch {} }
-async function incTabThreat(tabId){ try { if (typeof tabId !== 'number' || tabId < 0) return; const cfg = await getConfig(); if (!cfg.statsPerTab) return; const m = await getTabThreats(); m[tabId] = (m[tabId]||0) + 1; await setTabThreats(m); } catch {} }
-async function clearTabThreat(tabId){ try { const m = await getTabThreats(); if (tabId in m){ delete m[tabId]; await setTabThreats(m); } } catch {} }
-async function pushRecent(entry){
+async function incTabThreat(tabId){ return inOrder(async () => { try { if (typeof tabId !== 'number' || tabId < 0) return; const cfg = await getConfig(); if (!cfg.statsPerTab) return; const m = await getTabThreats(); m[tabId] = (m[tabId]||0) + 1; await setTabThreats(m); } catch {}
+}); }
+async function clearTabThreat(tabId){ return inOrder(async () => { try { const m = await getTabThreats(); if (tabId in m){ delete m[tabId]; await setTabThreats(m); } } catch {}
+}); }
+async function pushRecent(entry){ return inOrder(async () => {
   try {
     const cfg = await getConfig();
     if (!cfg.loggingEnabled) return;
@@ -209,12 +242,16 @@ async function pushRecent(entry){
     const next = recent_events.concat(entry).slice(-RECENT_MAX);
     await chrome.storage.local.set({ [RECENT_KEY]: next });
   } catch {}
-}
-async function clearRecent(){
+}); }
+async function countThreat(){ return inOrder(async () => {
+  const { threats_countered = 0 } = await chrome.storage.local.get('threats_countered');
+  await chrome.storage.local.set({ threats_countered: (threats_countered || 0) + 1 });
+}); }
+async function clearRecent(){ return inOrder(async () => {
   try { RECENT_EVENTS = []; await clearEndpoints(); await clearComparisons(); await chrome.storage.local.remove(RECENT_KEY); } catch {}
-}
+}); }
 
-async function clearActivityLogs(){
+async function clearActivityLogs(){ return inOrder(async () => {
   RECENT_EVENTS = [];
   await clearEndpoints();
   await clearComparisons();
@@ -223,7 +260,7 @@ async function clearActivityLogs(){
   try {
     for (const sub of Array.from(LIVE_SUBS)) sub.port.postMessage({ type: 'snapshot', logs: [] });
   } catch {}
-}
+}); }
 
 async function purgeLegacyRawLogEntry(entry){
   try {
@@ -241,7 +278,7 @@ async function purgeLegacyRawLogEntry(entry){
   } catch { return { ts: Date.now(), type: 'purged', action: 'legacy_log_removed', request: { endpointId: 'endpoint:purged', sourceId: 'source:purged', method: 'N/A' } }; }
 }
 
-async function purgeLegacyRawLogs(){
+async function purgeLegacyRawLogs(){ return inOrder(async () => {
   try {
     const stored = await chrome.storage.local.get([RECENT_KEY, 'threat_logs']);
     const recent = [];
@@ -251,7 +288,7 @@ async function purgeLegacyRawLogs(){
     await chrome.storage.local.set({ [RECENT_KEY]: recent.slice(-RECENT_MAX), threat_logs: threats.slice(-100) });
     return recent.slice(-RECENT_MAX);
   } catch { return []; }
-}
+}); }
 
  (async function initRecentFromStorage(){
   try {
@@ -316,9 +353,7 @@ try {
       try {
         const cfg = await getConfig();
         if (!cfg.enabled || !cfg.loggingEnabled) return;
-        const { threats_countered = 0 } = await chrome.storage.local.get('threats_countered');
-        const nextCount = (threats_countered || 0) + 1;
-        await chrome.storage.local.set({ threats_countered: nextCount });
+        await countThreat();
         await updateBadge();
         // Build an event entry for logs/recent
         const entry = {
@@ -931,7 +966,7 @@ async function syncDnrAllowlist(cfg) {
 
 // Armed Benji endpoints must pass the static analytics block rules so the
 // page-world hook can send its deterministically poisoned payload.
-function buildBenjiEndpointRules(cfg) {
+function buildBenjiEndpointRules(cfg, identity) {
   if (!cfg.enabled || cfg.auditMode) return [];
   const rules = [];
   let idBase = 1400000000;
@@ -941,6 +976,7 @@ function buildBenjiEndpointRules(cfg) {
       const endpoint = normalizePathKey(binding.endpoint);
       const u = new URL(endpoint);
       if (isCompatibilityBypassHost(u.hostname)) continue;
+      const secure = u.protocol === 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
       const host = escapeRegex(u.host);
       const path = escapeRegex(u.pathname || '/');
       const pathSuffix = u.pathname === '/' ? '[^?#]*' : '(?:/[^?#]*)?';
@@ -955,17 +991,16 @@ function buildBenjiEndpointRules(cfg) {
           action: {
             type: 'modifyHeaders',
             requestHeaders: [
-            // Blend-in cohort: the most common plausible client, never a
-            // legacy one. Must agree with the page-world navigator profile in
-            // injector.js; change both together.
-            { header: 'user-agent', operation: 'set', value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36' },
-            { header: 'accept-language', operation: 'set', value: 'en-US,en;q=0.9' },
-            // Low-entropy hints are SET to agree with the UA rather than
-            // removed: a Chromium client that sends no sec-ch-ua is rarer than
-            // one that sends the ordinary values.
-            { header: 'sec-ch-ua', operation: 'set', value: '"Chromium";v="140", "Google Chrome";v="140", "Not?A_Brand";v="24"' },
-            { header: 'sec-ch-ua-mobile', operation: 'set', value: '?0' },
-            { header: 'sec-ch-ua-platform', operation: 'set', value: '"Windows"' },
+            // The same identity the page shows (getBrowserIdentity).
+            { header: 'user-agent', operation: 'set', value: identity.userAgent },
+            // Already en-US: keep the browser's own header, since Brave varies its weight per site.
+            ...(navigator.language === 'en-US' ? [] : [{ header: 'accept-language', operation: 'set', value: 'en-US,en;q=0.9' }]),
+            // Chromium sends client hints only to secure addresses.
+            ...(secure && identity.brands.length ? [
+              { header: 'sec-ch-ua', operation: 'set', value: identity.brands.map(b => `"${b.brand}";v="${b.version}"`).join(', ') },
+              { header: 'sec-ch-ua-mobile', operation: 'set', value: '?0' },
+              { header: 'sec-ch-ua-platform', operation: 'set', value: '"Windows"' }
+            ] : ['sec-ch-ua', 'sec-ch-ua-mobile', 'sec-ch-ua-platform'].map(header => ({ header, operation: 'remove' }))),
             { header: 'sec-ch-ua-arch', operation: 'remove' },
             { header: 'sec-ch-ua-bitness', operation: 'remove' },
             { header: 'sec-ch-ua-full-version', operation: 'remove' },
@@ -974,13 +1009,8 @@ function buildBenjiEndpointRules(cfg) {
             { header: 'sec-ch-ua-platform-version', operation: 'remove' },
             { header: 'sec-ch-ua-form-factors', operation: 'remove' },
             { header: 'sec-ch-ua-wow64', operation: 'remove' },
-            { header: 'sec-ch-prefers-color-scheme', operation: 'remove' },
-            { header: 'sec-fetch-dest', operation: 'remove' },
-            { header: 'sec-fetch-mode', operation: 'remove' },
-            { header: 'sec-fetch-site', operation: 'remove' },
-            { header: 'sec-fetch-user', operation: 'remove' },
-            { header: 'sec-gpc', operation: 'remove' },
-            { header: 'priority', operation: 'remove' }
+            { header: 'sec-ch-prefers-color-scheme', operation: 'remove' }
+            // Sec-Fetch-*, Priority and Sec-GPC stay: every Brave sends them, so removing them stands out.
             ]
           },
           condition
@@ -1010,7 +1040,7 @@ async function syncDnrBenjiEndpoints(cfg) {
       existingIdsInRange = (existing || []).map(rule => rule.id).filter(id => id >= 1400000000 && id <= 1499999999);
     } catch {}
     const removeRuleIds = Array.from(new Set([...storedIds, ...existingIdsInRange]));
-    const addRules = buildBenjiEndpointRules(cfg);
+    const addRules = buildBenjiEndpointRules(cfg, await getBrowserIdentity());
     if (removeRuleIds.length || addRules.length) {
       await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds, addRules });
       await chrome.storage.local.set({ dnr_benji_rule_ids: addRules.map(rule => rule.id) });
@@ -1170,7 +1200,7 @@ try {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   (async () => {
     if (message?.type === 'GET_CONFIG') {
-      sendResponse({ ok: true, config: await getConfig() });
+      sendResponse({ ok: true, config: await getConfig(), identity: await getBrowserIdentity() });
       return;
     }
     if (message?.type === 'SET_EMERCOIN_RPC_PASSWORD') {
@@ -1493,9 +1523,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // Count and store a concise log of page-world poisoning events (no personal data)
       const cfg = await getConfig();
       if (!cfg.enabled || !cfg.loggingEnabled) { sendResponse({ ok: true, logged: false }); return; }
-      const { threats_countered = 0 } = await chrome.storage.local.get('threats_countered');
-      const nextCount = (threats_countered || 0) + 1;
-      await chrome.storage.local.set({ threats_countered: nextCount });
+      await countThreat();
       await updateBadge();
       const ev = message.event || {};
       const comparisonId = (ev.beforePreview || ev.afterPreview) ? crypto.randomUUID() : '';

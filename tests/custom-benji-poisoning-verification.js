@@ -68,7 +68,7 @@ const server = http.createServer((request, response) => {
     const page = await context.newPage();
     await page.goto(origin);
     await page.evaluate(async target => {
-      for (let attempt = 0; attempt < 100 && !navigator.userAgent.includes('Chrome/140.0.0.0'); attempt++) {
+      for (let attempt = 0; attempt < 100 && navigator.userAgent.includes('HeadlessChrome'); attempt++) {
         await new Promise(resolve => setTimeout(resolve, 50));
       }
       await fetch(target, {
@@ -97,7 +97,8 @@ const server = http.createServer((request, response) => {
     assert.equal(body.country_code, 'CA');
     assert.equal(body.company, 'Nortel');
     assert.equal(body.trust_score, 10);
-    assert.doesNotMatch(request.headers['user-agent'] || '', /Chrome\/140\.0\.0\.0/);
+    // Browser identity is off for this binding, so the browser's own header is left alone.
+    assert.match(request.headers['user-agent'], /HeadlessChrome\//);
     await options.waitForFunction(async () => {
       const recent = await chrome.runtime.sendMessage({ type: 'GET_RECENT' });
       return (recent.logs || []).some(event => event.action === 'benji_modify' && event.comparisonId);
@@ -121,6 +122,13 @@ const server = http.createServer((request, response) => {
     await options.evaluate(() => window.scrollTo(0, document.querySelector('#fightBack').offsetTop - 8));
     const deliveredScreenshot = path.resolve(__dirname, '..', '..', '..', 'outputs', 'privateness-0.18.0-counterplay-delivered.png');
     await options.screenshot({ path: deliveredScreenshot });
+    // Requests that arrive together must each leave their own proof in the log.
+    await page.evaluate(target => Promise.all(Array.from({ length: 20 }, () => fetch(target, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ company: 'Original company' })
+    }))), endpoint);
+    const deliveredCount = () => options.evaluate(async () => (await chrome.runtime.sendMessage({ type: 'GET_RECENT' })).logs.filter(event => event.action === 'benji_modify').length);
+    for (let attempt = 0; attempt < 50 && await deliveredCount() < 21; attempt++) await options.waitForTimeout(100);
+    assert.equal(await deliveredCount(), 21);
     console.log(JSON.stringify({ arbitraryUnblockedUrlWired: true, customPolicyApplied: true, counterplayDeliveredUxVerified: true, deliveredScreenshot, transmittedBody: body, requestUserAgentWasNotForcedToInternetExplorer: true }, null, 2));
   } finally {
     await context.close();
