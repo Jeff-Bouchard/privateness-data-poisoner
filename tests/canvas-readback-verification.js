@@ -26,17 +26,19 @@ const server = http.createServer((request, response) => {
     page.on('console', message => consoleMessages.push(message.text()));
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     const result = await page.evaluate(async () => {
-      for (let attempt = 0; attempt < 100 && !navigator.userAgent.includes('Trident/7.0'); attempt++) {
-        await new Promise(resolve => setTimeout(resolve, 50));
-      }
       const canvas = document.createElement('canvas');
       canvas.width = 320;
       canvas.height = 180;
-      const context2d = canvas.getContext('2d', { alpha: false, desynchronized: true });
+      const context2d = canvas.getContext('2d', { alpha: false, desynchronized: true, willReadFrequently: true });
       context2d.fillStyle = '#2468ac';
       context2d.fillRect(0, 0, canvas.width, canvas.height);
       for (let index = 0; index < 20; index++) context2d.getImageData(0, 0, canvas.width, canvas.height);
+      const pixels = () => [...context2d.getImageData(0, 0, 60, 60).data].join();
+      const first = pixels(), exported = canvas.toDataURL();
+      for (let index = 0; index < 20; index++) canvas.toDataURL();
       return {
+        steady: pixels() === first && canvas.toDataURL() === exported,
+        ordinary: document.createElement('canvas').getContext('2d').getContextAttributes().willReadFrequently,
         attributes: typeof context2d.getContextAttributes === 'function' ? context2d.getContextAttributes() : {},
         dataUrlPrefix: canvas.toDataURL('image/png').slice(0, 22)
       };
@@ -46,6 +48,9 @@ const server = http.createServer((request, response) => {
     assert.equal(result.attributes.alpha, false);
     assert.equal(result.attributes.desynchronized, true);
     assert.equal(result.attributes.willReadFrequently, true);
+    // Reading or exporting never changes the page's picture, and no canvas is forced into slow mode.
+    assert.equal(result.steady, true);
+    assert.equal(result.ordinary, false);
     assert.equal(result.dataUrlPrefix, 'data:image/png;base64,');
     assert.deepEqual(readbackWarnings, []);
     console.log(JSON.stringify({ canvasAttributes: result.attributes, readbackWarnings, canvasExportVerified: true }, null, 2));

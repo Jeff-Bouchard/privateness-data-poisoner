@@ -1,4 +1,10 @@
-# PrivateNESS - Attribution Resistance
+# PrivateNESS 0.23.0
+
+Protection runs before a page's own code, in every frame. Your settings never enter the page: `page.js`, in the page, asks `content.js`, on the extension's side, what to do with one request at a time and receives only that answer. The scripting permission is used to register `page.js` with the browser.
+
+Logging is off by default. Turn it on only when you want to review new events. Diagnostics also enables logging and suspends request blocking and transformation. Use Clear logs to remove recorded events. Pages that were already open when PrivateNESS was installed or resumed need a reload.
+
+Backups include site lists and browser choices. They exclude saved Benji rules, wallet and Suite connections, and logging choices. Importing preserves those settings on the receiving device.
 
 PrivateNESS reduces individual distinguishability without reducing individual agency.
 
@@ -28,21 +34,22 @@ If a screen or artifact displays simulated content, it must be clearly labeled D
 2. Enable Developer mode.
 3. Choose Load unpacked.
 4. Select this package folder.
-5. Open the extension options and use Strict + Data Poisoning for active cohort shaping.
+5. Pin PrivateNESS and open its icon. Use a separate browser profile for this candidate. Avoid running two copies at once.
 
 ## What It Does
 
 - Removes common tracking parameters with DNR rules and link sanitation.
-- Blocks or redirects many known analytics beacons and pixels to `204.html`.
-- Injects `injector.js` at `document_start` so page-world APIs can be patched before most site scripts run.
+- Blocks many known analytics beacons and pixels.
+- Protects a page from its first line, including blank, generated and third-party frames, and workers a page builds from its own text. Requests with a body that a page sends in its first moments wait briefly for your rules.
+- Keeps your exceptions, blocked sites and Benji addresses out of the page, where a site could read them.
 - Applies screen geometry first. Every transformed payload receives a deterministic synthetic resolution that is guaranteed not to equal any resolution observed in that original payload.
 - Presents a coherent blend-in identity across Navigator fields, payload browser fields, WebGL vendor/renderer strings, User-Agent Client Hints, and wired Benji endpoint request headers. The synthetic client is the most common plausible one in the target population, never a rare or legacy one: anonymity is the size of the crowd you are inside, so a near-extinct identity would shrink the anonymity set toward one. Low-entropy client hints are set to values consistent with the advertised User-Agent rather than removed, because a Chromium client that sends no `sec-ch-ua` is rarer than one that sends the ordinary values.
 - Excludes the host browser's real timezone, UTC offset, screen dimensions, and pixel ratio when selecting a synthetic profile. Language is `en-US` for every user.
 - Takes the browser name and version from the browser it runs in: Brave presents Brave, and stays current when Brave updates.
 - Uses synthetic IANA timezone profiles without daylight-saving transitions so timezone names and offsets cannot contradict each other seasonally.
 - Presents the same ordinary CPU, memory, touch, and color-depth values for every user, because a browser that reports none is itself rare.
-- Adds deterministic noise/clamps to fingerprinting surfaces: canvas, WebGL, audio, high-resolution timers, Date, Navigator, Intl, screen metrics, NetworkInformation, storage, and referrer.
-- Acquires 2D canvas contexts with Chromium's frequent-readback hint before applying canvas noise, avoiding repeated-readback performance warnings while retaining supplied context attributes.
+- Shapes the graphics card name, high-resolution timers, Date, Navigator, Intl, Temporal, screen metrics, NetworkInformation, tracker keys in page storage, and referrer. A site that names a time zone or language still gets the one it names; only the defaults change.
+- Leaves canvas and audio to Brave, which varies them itself. In other Chromium browsers it varies an exported copy and never alters the page's own picture.
 - In Strict mode, mutates selected `sendBeacon`, `fetch`, `XMLHttpRequest`, and WebSocket telemetry payloads before they leave the page.
 - Wires persistent Benji controls to exact observed endpoint paths. An armed binding forces matching `sendBeacon`, `fetch`, or `XMLHttpRequest` traffic through deterministic cohort poisoning and records the observed result.
 - Recursively replaces private URLs, titles, names, actor/account identifiers, contact fields, and organization fields without adding fields. Repository IDs remain IDs, repository owner/name values remain owner/name values, and boolean repository fields remain booleans.
@@ -56,13 +63,13 @@ If a screen or artifact displays simulated content, it must be clearly labeled D
 
 `Wire Benji` means save and activate a transformation rule for one exact network URL. `Benji armed` means that rule is active and waiting for a matching request. An armed Benji does not generate traffic, contact the URL by itself, inspect unrelated URLs, or widen the rule beyond the complete URL shown. Select `Benji armed` to pause it without deleting it; select `Remove` to delete it.
 
-Benji is the precision tool for a known tracking or analytics URL that deserves custom protection beyond the normal Essential, Balanced, or Active Data Poisoning level. The interface reports how many exact URLs are armed and how many were proved during the current browser session. A URL is counted as proved only after the extension records a real `benji_modify` transformation for that armed rule.
+Benji is the precision tool for a known tracking or analytics URL that deserves custom protection beyond the normal Essential, Balanced, or Active Data Poisoning level. The interface counts armed URLs and recorded body changes in recent activity. A URL counts toward the progress bar only after the extension records a real `benji_modify` transformation for that armed rule.
 
 Use `Edit wiring` on a saved Benji to replace the exact network URL it watches. Saving removes the old URL from that rule, arms the new URL, recalculates its private endpoint token, rebuilds browser network rules, and regenerates the stored WORM object without changing the Benji's poisoning choices. The separate `URL value shown inside poisoned data` field applies only to recognized URL fields within intercepted payloads.
 
 Benji may be wired to any HTTP(S) origin and path. The URL does not have to appear in Recent activity, match a built-in detector, or have been blocked. Select `Wire any URL` or enter it directly. Query parameters and fragments are deliberately excluded from the rule so transient identifiers do not become part of persistent configuration. Compatibility bypasses remain authoritative.
 
-The primary interface is the Fight back loop: choose a real collector or paste its URL, choose Full counterplay, Identity shuffle, or Trail diversion, then `Wire Benji`. Raw transformation categories remain available under `Tune the details`. A waiting target states which counterplay is armed. A target changes to `Counterplay delivered` only after a real `benji_modify` event, at which point `View exactly what changed` opens the exact intercepted body beside the exact body handed to the network API.
+The primary interface is the Fight back loop: choose a real collector or paste its URL, choose Full counterplay, Identity shuffle, or Trail diversion, then `Wire Benji`. Raw transformation categories remain available under `Tune the details`. A waiting target states which counterplay is armed. With logging enabled, Request changed means a local body comparison was recorded. Each preview is limited to 16,384 characters and may contain private information. It cannot establish remote delivery.
 
 The Data transformation workshop includes a free-form wildcard counterplay for recognized brand, organization, and vendor fields. A single entry is used exactly; multiple entries form a deterministic rotation. This changes only compatible existing fields. For a response aimed at one collector instead of every compatible transformed request, use Benji's `Organization names` control.
 
@@ -80,9 +87,9 @@ Preparing a packet is not submission. The extension only copies or downloads rev
 
 Every WORM object is validated against the WORM Benji schema-v1 structure before it can be resolved into controls, wired, copied, or downloaded. Persisted WORM XML is regenerated canonically from normalized structured rules by the service worker; externally supplied XML strings are not trusted. The portable schema is included as `worm-benji.xsd`.
 
-Use `Wire Benji` on an observed event or enter an exact HTTP(S) origin and path in the Benji endpoint controls. Each binding is stored locally. Configuration export deliberately omits exact Benji endpoint bindings so private paths do not leak into portable JSON files.
+Use `Wire Benji` on an observed event or enter an exact HTTP(S) origin and path in the Benji endpoint controls. Each binding is stored locally. Configuration export omits Benji bindings. Site exception lists may still contain private paths.
 
-The controls and current-session event views show the complete resolved URL without shortening it. Persisted logs continue to store only keyed URL tokens. Activity rows whose private URL mapping expired with a previous browser session are omitted instead of showing a broken or guessed URL.
+Activity displays the origin and path. Query strings and fragments are omitted from the endpoint mapping. Persisted logs continue to store only keyed URL tokens. Activity rows whose private URL mapping expired with a previous browser session are omitted instead of showing a broken or guessed URL.
 
 Arming a button changes policy for subsequent matching browser requests. It does not generate probe traffic. A button reports an observed result only after the extension receives a matching request event. Explicit blacklist rules still take precedence and block the request.
 
@@ -130,7 +137,7 @@ KEY::topLevelSite::trackerOrigin
 
 That means each tracker sees a coherent synthetic cohort identity for a given top-level site, while different trackers and different first-party contexts see different shaped identities. The goal is to reduce linkability and make the individual signal too unreliable for behavioral profiling.
 
-Strict-mode payload rewriting is schema-preserving:
+The intended behavior for supported JSON and URL-encoded fields is described below. Other formats, including binary and multipart bodies, are outside the tested scope and may be disrupted by a matching rule.
 
 - Only existing keys are eligible for replacement.
 - No objective, engine, partition, cohort, marker, activity, funnel, or debugging fields are transmitted.
@@ -149,22 +156,24 @@ PrivateNESS deliberately stays inside that boundary. A native capture layer, com
 
 - `manifest.json`: MV3 config and permissions.
 - `service_worker.js`: config storage, stats/logs, DNR match listener, message handling.
-- `rules_analytics.json`: DNR removeParams, block, and redirect rules.
-- `content.js`: injects page-world code and relays poisoning events.
-- `injector.js`: fingerprint surface shaping and strict-mode payload poisoning.
+- `rules_analytics.json`: DNR removeParams and block rules.
+- `page.js`: the thin layer inside the page. Browser surface, and hooks that ask `content.js` about each request. Holds no settings.
+- `content.js`: runs beside the page, out of its reach. Request matching, payload transformation, activity events, link cleaning.
 - `options.html`, `options.js`: options UI, local counters, logs, export/import.
 - `live.html`, `live.js`: live local event stream.
-- `logging.js`: local reproducibility log support.
-- `204.html`: empty safe redirect target.
+- The source archive retains older unused files for comparison. The packaged extension excludes the legacy logger, popup and background scripts.
 - `PRIVACY.md`, `privacy.html`: zero-collection privacy policy.
 - `PLATFORM.md`: binding client-only architecture and Android parity contract.
 - `collector-catalog.json`: bundled collector ownership and privacy-route knowledge base.
 
 ## Limits
 
-- Sites may detect monkey-patched APIs.
-- The extension makes selected page-world APIs, payload fields, and wired endpoint request headers report IE11; it does not replace Chromium's rendering engine or make every browser behavior identical to IE11.
-- MV3 cannot alter Chromium's TLS handshake, HTTP/2 behavior, IP address, or every browser implementation detail. A native proxy/TUN/WFP layer is required to change those network fingerprints.
+- A determined site can still work out that something is protecting you. It cannot read your settings or the extension's address.
+- Workers loaded from an address, shared workers and service workers still show the real time zone and hardware.
+- Style sheets can still measure the real screen and pixel ratio.
+- The page's language, system and time zone are changed, but ordinary requests carry the browser's real language and system. Set Brave to English (United States) to make the language agree. On Linux and macOS the system does not agree.
+- The extension uses the current Chromium major version on selected surfaces and targets a Windows-like profile. Browser and operating system differences can remain visible.
+- MV3 cannot alter Chromium's TLS handshake, HTTP/2 behavior, IP address, or every browser implementation detail. The extension does not provide network anonymity.
 - MV3 limits request-body manipulation; page-world hooks cover web APIs, while DNR covers URL/header-level behavior.
 - Whitelisted origins bypass suppression and poisoning.
 - Some high-traffic services are not hard-redirected for compatibility; Strict mode still applies page-world shaping where possible.

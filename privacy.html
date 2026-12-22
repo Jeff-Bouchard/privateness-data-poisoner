@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Privateness — Privacy Policy (Zero Collection)</title>
-  <meta name="description" content="Privateness browser extension privacy policy. Zero collection. Local-only operation.">
+  <title>PrivateNESS privacy policy</title>
+  <meta name="description" content="PrivateNESS browser extension privacy policy for desktop.">
   <style>
     :root{color-scheme:dark; --bg:#0b0f12; --fg:#e6ebf1; --muted:#7b8693; --border:#1f2630; --card:#0f1418}
     *{box-sizing:border-box}
@@ -27,83 +27,29 @@
 <body>
   <div class="wrap">
     <article class="card">
-      <h1>Privateness — Privacy Policy (Zero Collection)</h1>
-      <p class="muted">Effective date: 2025-09-01</p>
-
-      <p>Privateness is “the quality of being private.” This browser extension protects users by reducing tracking and fingerprinting inside the browser. We operate with a strict zero‑collection promise.</p>
-
-      <h2>1) What the extension does</h2>
+      <h1>PrivateNESS privacy policy</h1>
+      <p>Desktop version 0.23.0 · 22 December 2026</p>
+      <h2>What happens while you browse</h2>
+      <p>PrivateNESS runs in your browser. It has no analytics service or extension account. It does not send your browsing history or activity log to the developer. It does not prevent websites from collecting data.</p>
+      <p>The extension has permission to work on websites you visit. Its bundled scripts can change selected browser readings, links, headers and supported analytics requests. The browser can block or redirect some requests. Active Data Poisoning and exact Benji rules may send changed values to the original destination. A site can still see unchanged fields and other information, including your IP address. Never put a password or personal detail in replacement text.</p>
+      <p>Page protections start before a page’s own code. A page cannot read your settings, but its scripts can still interfere with browser-facing behavior. Some sites may stop working as expected. Pausing takes effect on open pages at once. Links already cleaned will stay changed until reloaded.</p>
+      <h2>What stays in your browser</h2>
+      <p>Your rules, saved addresses, replacement text and preferences are kept in extension storage. The optional Emercoin RPC password is saved locally under a separate key. It is not included in settings exports. Protect access to your browser profile.</p>
+      <p>Logging is off by default. Turning it on records up to 100 recent events, counters and keyed identifiers on this device. While logging is on, the extension can capture endpoint paths and request previews that contain sensitive values. The previews are made on the extension’s side, out of the page’s reach. The extension keeps the path lookup and comparisons in memory for the browser session. Previews can be incomplete and show up to 16,384 characters per side. They cannot confirm receipt by another computer.</p>
+      <p>Diagnostics also turns on logging. It suspends request modification and blocking while active. Turning off logging ends diagnostics. Clear logs removes recorded events, previews and counters. Turning off logging, pausing protection or restarting the browser also clears activity. These actions leave saved rules and deletion cases intact.</p>
+      <h2>What you can choose to share</h2>
       <ul>
-        <li>Reduces tracking and fingerprinting (e.g., suppresses analytics beacons, adds small noise to fingerprinting APIs, clamps timing precision).</li>
-        <li>All protections run locally on the user’s device.</li>
+      <li>A settings export includes your protection level, browser controls and site lists. These lists may identify sites or paths you use. Review the file before sharing. Suite addresses, wallet connections, Benji bindings, logging choices and request comparisons are excluded.</li>
+      <li>The Deletion desk stores case IDs, statuses and update times locally. Clearing case history is separate from clearing activity. A cleanup packet can include references and your notes. You decide whether to copy or download it. PrivateNESS does not submit the packet.</li>
+      <li>While the Suite page is open, it checks the configured Suite address for status. The default address is on this computer. Connecting opens a tab. Skywire links put the node and any invite after the hash sign. The initial web request excludes that part, but the page and its scripts can read it. Use a trusted desk. The extension saves the node address without the one-time code. The browser may keep the opened link in history.</li>
+      <li>When you request a WORM lookup, the extension tries local Emercoin Core first. If fallback is enabled and the local read fails, the requested name or listing prefix goes to the configured HTTPS service. Its default is emerapi.info. The service also sees ordinary connection metadata. You can turn fallback off.</li>
+      <li>Publishing requires a separate review and the word PUBLISH. The selected name, endpoint and complete policy can become public blockchain data. The local Emercoin wallet may spend a fee. A timeout can leave the outcome uncertain. Check the wallet before retrying. Public fallback is for reads only.</li>
       </ul>
-
-      <h2>2) Zero data collection</h2>
-      <ul>
-        <li>We do not collect, receive, transmit, sell, rent, or share any personal or non‑personal user data.</li>
-        <li>The extension does not send telemetry or analytics to us or any third party.</li>
-        <li>On an explicit WORM resolve or listing action, if local Emercoin Core is unavailable and public fallback is enabled, only the requested NVS name or listing prefix is sent to emerapi.info.</li>
-        <li>We have no server‑side components for this extension’s operation.</li>
-      </ul>
-
-      <p>While the NESS Suite page is open, the extension asks the configured Suite address (by default this computer) for its status. Opening the Suite through Skywire loads the configured Skywire page (by default skywire.dev, operated by Skycoin); the node address and any invite code follow <code>#</code> in the link and are not sent to that site.</p>
-<h2>3) Local‑only operation</h2>
-      <ul>
-        <li>Any operational state is stored locally in the browser (e.g., settings). We do not receive it.</li>
-        <li>Optional diagnostic logs (when explicitly enabled by the user via Audit/Diagnostic mode) remain on device and never leave it.</li>
-        <li>Persisted event logs use keyed endpoint/source tokens instead of raw request or initiator URLs.</li>
-        <li>The Emercoin RPC password is stored separately in extension-local storage and excluded from configuration responses and exports.</li>
-        <li>Deletion desk case progress stays in extension-local storage and contains only a collector record ID, a user-selected status, and the local update time. It can be erased from the Deletion desk.</li>
-        <li>Before/after comparisons remain only in in-memory extension session storage and expire when the extension reloads or the browser restarts.</li>
-        <li>Legacy raw-URL log entries are converted to keyed tokens when the updated service worker starts.</li>
-      </ul>
-
-      <h2>4) Instant ON/OFF and deletion</h2>
-      <ul>
-        <li>A global ON/OFF control (Benji) is available in Options. Green = ON, Red = OFF. Turning OFF disables protections immediately.</li>
-        <li>A Reset control deletes all locally stored diagnostic traces and counters immediately.</li>
-      </ul>
-
-      <h2>5) Audit/Diagnostic mode (optional)</h2>
-      <ul>
-        <li>When ON, the extension may observe and log matching events locally to help troubleshoot breakage.</li>
-        <li>By default, Audit/Diagnostic mode is OFF. When OFF, no diagnostic logs are recorded.</li>
-      </ul>
-
-      <h2>6) Permissions and scope</h2>
-      <ul>
-        <li>Requests the minimum permissions necessary to reduce tracking within pages you visit.</li>
-        <li>Does not access or transmit page content or identities to us.</li>
-      </ul>
-
-      <h2>7) Children’s privacy</h2>
-      <ul>
-        <li>Not directed to children. No data is collected.</li>
-      </ul>
-
-      <h2>8) Security</h2>
-      <ul>
-        <li>Minimized permissions, validated inputs, local‑only processing.</li>
-      </ul>
-
-      <h2>9) Contact</h2>
-      <ul>
-        <li><a href="mailto:privacy@privateness.network">privacy@privateness.network</a></li>
-      </ul>
-
-      <h2>Links</h2>
-      <ul>
-        <li>Bitcointalk announcement: <a href="https://bitcointalk.org/index.php?topic=5272741.0" target="_blank" rel="noreferrer noopener">https://bitcointalk.org/index.php?topic=5272741.0</a></li>
-      </ul>
-
-      <hr>
-
-      <p><strong>Publisher Certification:</strong> We certify that this extension collects no personal or non‑personal data. All operation is on‑device. Users can disable protections instantly and delete local traces at any time.</p>
+      <h2>Clearing browser data</h2>
+      <p>Clear browser data affects the current profile. Review the time range and selected categories before confirming. It can sign you out of websites. Clearing download history does not delete downloaded files. Files and clipboard contents you created are outside the extension&#x27;s activity log.</p>
+      <h2>Contact</h2>
+      <p>privacy@privateness.network</p>
     </article>
-
-    <footer>
-      This HTML file is generated from the repository's PRIVACY.md for ease of download and offline viewing.
-    </footer>
   </div>
 </body>
 </html>

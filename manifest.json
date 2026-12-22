@@ -1,16 +1,16 @@
 {
   "manifest_version": 3,
   "name": "PrivateNESS",
-  "version": "0.22.1",
-  "minimum_chrome_version": "102",
+  "version": "0.23.0",
+  "minimum_chrome_version": "119",
   "description": "Quiet, configurable privacy protection for everyday browsing.",
   "action": {
     "default_title": "PrivateNESS",
     "default_icon": {
-      "16": "ness200x200.png",
-      "32": "ness200x200.png",
-      "48": "ness200x200.png",
-      "128": "ness200x200.png"
+      "16": "ness16x16.png",
+      "32": "ness32x32.png",
+      "48": "ness48x48.png",
+      "128": "ness128x128.png"
     }
   },
   "permissions": [
@@ -18,7 +18,8 @@
     "declarativeNetRequestFeedback",
     "storage",
     "tabs",
-    "browsingData"
+    "browsingData",
+    "scripting"
   ],
   "host_permissions": [
     "<all_urls>"
@@ -28,10 +29,10 @@
     "type": "module"
   },
   "icons": {
-    "16": "ness200x200.png",
-    "32": "ness200x200.png",
-    "48": "ness200x200.png",
-    "128": "ness200x200.png"
+    "16": "ness16x16.png",
+    "32": "ness32x32.png",
+    "48": "ness48x48.png",
+    "128": "ness128x128.png"
   },
   "declarative_net_request": {
     "rule_resources": [
@@ -44,18 +45,15 @@
   },
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
-      "js": ["content.js"],
-      "run_at": "document_start"
-    }
-  ],
-  "web_accessible_resources": [
-    {
-      "resources": [
-        "injector.js",
-        "204.html"
+      "matches": [
+        "<all_urls>"
       ],
-      "matches": ["<all_urls>"]
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_origin_as_fallback": true
     }
   ],
   "content_security_policy": {

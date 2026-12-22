@@ -26,7 +26,7 @@ async function send(message) {
 }
 
 async function save(change) {
-  const r = await send({ type: 'SET_CONFIG', config: { suite: { ...suite, ...change } } });
+  const r = await send({ type: 'SET_CONFIG', config: { suite: change } });
   suite = normalizeSuiteConfig(r.config.suite);
 }
 
@@ -37,7 +37,7 @@ async function checkLocal() {
   try {
     const r = await fetch(`${suite.localUrl}/api/console/status`, { cache: 'no-store', credentials: 'omit', redirect: 'error', signal: abort.signal });
     const j = await r.json();
-    const ok = r.ok && !!j && typeof j.probes === 'boolean' && typeof j.suite === 'object';
+    const ok = r.ok && !!j && typeof j.probes === 'boolean' && j.suite !== null && typeof j.suite === 'object' && !Array.isArray(j.suite);
     local = { checked: true, ok, components: ok && j.probes ? j.components : null };
   } catch {
     local = { checked: true, ok: false, components: null };
@@ -50,12 +50,14 @@ function problem(text) {
 }
 
 function render() {
-  const ready = local.ok || !!suite.meshAddress;
+  const meshReady = !!suite.meshAddress && !hasLostPort(suite.meshAddress);
+  const ready = local.ok || meshReady;
+  $('mesh-open').disabled = !meshReady;
   $('route').textContent = local.ok
-    ? 'Your Suite is running on this computer.'
-    : suite.meshAddress
-      ? 'No Suite on this computer. Connect will open your saved node through Skywire.'
-      : 'No Suite found on this computer. Start it, or add your node below.';
+    ? ('Suite answered at ' + suite.localUrl + '.')
+    : meshReady
+      ? 'Your Suite did not answer directly. Connect will open your saved node through Skywire.'
+      : 'Your Suite did not answer. Check the address or add a Skywire node below.';
   $('connect').disabled = !ready;
   for (const b of $('services').querySelectorAll('button')) b.disabled = !ready;
 
@@ -73,8 +75,7 @@ function render() {
   $('mesh-saved').hidden = !suite.meshAddress;
   $('mesh-address').textContent = suite.meshAddress;
   $('mesh-port').hidden = !hasLostPort(suite.meshAddress);
-  $('local').value = suite.localUrl;
-  $('desk').value = suite.deskUrl;
+
 }
 
 async function refresh() {
@@ -119,6 +120,9 @@ $('mesh-forget').addEventListener('click', guard(async () => { await save({ mesh
 $('mesh-form').addEventListener('submit', guard(async () => {
   problem('');
   const node = parseMeshInput($('mesh').value);
+  const port = hasLostPort(node.address)
+    ? '\n\nThis invite names a port, but Skywire in a tab currently opens port 80. It works only if the node also answers there. Ask its owner first if you are not sure: the code can be used once.' : '';
+  if (node.invite && !confirm('Open this one-time invite using ' + suite.deskUrl + '? The page can read the invite code. Continue only if you trust it.' + port)) return;
   await save({ meshAddress: node.address }); // the one-time code is never stored
   $('mesh').value = '';
   render();
@@ -128,6 +132,8 @@ $('address-form').addEventListener('submit', guard(async () => {
   $('address-result').textContent = '';
   problem('');
   await save({ localUrl: normalizeOrigin($('local').value), deskUrl: normalizeOrigin($('desk').value) });
+  $('local').value = suite.localUrl;
+  $('desk').value = suite.deskUrl;
   $('address-result').textContent = 'Saved.';
   await refresh();
 }));
@@ -135,6 +141,8 @@ $('address-form').addEventListener('submit', guard(async () => {
 (async () => {
   try {
     suite = normalizeSuiteConfig((await send({ type: 'GET_CONFIG' })).config.suite);
+    $('local').value = suite.localUrl;
+    $('desk').value = suite.deskUrl;
     await refresh();
   } catch (e) { problem(String((e && e.message) || e)); }
 })();

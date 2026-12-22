@@ -432,12 +432,13 @@ function benjiEndpointMatches(binding, event){
     if (bound.origin !== request.origin) return false;
     const boundPath = bound.pathname || '/';
     const requestPath = request.pathname || '/';
-    return requestPath === boundPath || requestPath.startsWith(boundPath.endsWith('/') ? boundPath : boundPath + '/');
+    return requestPath === boundPath;
   } catch { return false; }
 }
 
 function isProvedBenjiEvent(binding, event){
   return benjiEndpointMatches(binding, event)
+    && !!event.comparisonId
     && String(event?.ruleId || '') === 'benji_endpoint'
     && String(event?.action || '') === 'benji_modify';
 }
@@ -456,7 +457,7 @@ function updateBenjiScoreboard(){
   if (armedCount) armedCount.textContent = String(armed.length);
   if (provedCount) provedCount.textContent = String(delivered.length);
   if (armedLabel) armedLabel.textContent = armed.length === 1 ? 'collector armed' : 'collectors armed';
-  if (provedLabel) provedLabel.textContent = delivered.length === 1 ? 'counterplay delivered' : 'counterplays delivered';
+  if (provedLabel) provedLabel.textContent = delivered.length === 1 ? 'request changed' : 'requests changed';
   if (summary) summary.textContent = armed.length ? `${armed.length} collector${armed.length === 1 ? '' : 's'} targeted` : 'You choose what collectors get';
   if (track) {
     track.setAttribute('aria-valuemax', String(armed.length));
@@ -555,7 +556,7 @@ function renderBenjiEndpoints(){
     } else {
       collectorAttribution.textContent = `Unidentified infrastructure owner. Network domain: ${new URL(binding.endpoint).hostname}`;
     }
-    const observed = latestEndpointEvents.slice().reverse().find(event => isProvedBenjiEvent(binding, event));
+    const observed = enabled && latestEndpointEvents.slice().reverse().find(event => isProvedBenjiEvent(binding, event));
     let newProof = false;
     let proofKey = '';
     if (observed) {
@@ -569,19 +570,19 @@ function renderBenjiEndpoints(){
     if (observed) {
       const deliveredTitle = document.createElement('span');
       deliveredTitle.className = 'benji-delivered-title';
-      deliveredTitle.textContent = 'Counterplay delivered';
-      state.append(deliveredTitle, document.createTextNode(` at ${timeStr(observed.time ?? observed.ts)}. Supported data was transformed before it left the browser.`));
+      deliveredTitle.textContent = 'Request changed';
+      state.append(deliveredTitle, document.createTextNode(` at ${timeStr(observed.time ?? observed.ts)}. The browser prepared a modified request. A server receipt is not available.`));
       if (observed.comparisonId) {
         const proof = document.createElement('button');
         proof.type = 'button';
         proof.className = 'benji-proof-button';
-        proof.textContent = 'View exactly what changed';
+        proof.textContent = 'Compare before and after';
         proof.addEventListener('click', () => openPreview(observed.comparisonId, { endpointId: observed.request?.endpointId || '', method: observed.request?.method || '' }));
         state.appendChild(proof);
       }
       if (newProof) {
         announcedBenjiProofs.add(proofKey);
-        showBenjiConfirmation(binding, 'Counterplay delivered', `${binding.label} reached for data. Benji transformed the supported fields before the request left.`);
+        showBenjiConfirmation(binding, 'Request changed', `${binding.label} matched this rule. Compare the changes below.`);
       }
     } else {
       state.textContent = enabled
@@ -787,6 +788,11 @@ function prepareBenjiTarget(endpoint, label){
 document.getElementById('benjiOpenActivity')?.addEventListener('click', () => {
   const activity = document.getElementById('recentActivity');
   if (!activity) return;
+  if (document.getElementById('loggingActions').hidden) {
+    document.getElementById('toggleActivityLogging').focus();
+    document.getElementById('activityFeedback').textContent = 'Turn on logging to see new requests.';
+    return;
+  }
   activity.open = true;
   activity.scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
@@ -1052,7 +1058,7 @@ function selectedWormPublishBinding(){
 }
 
 function wormSourceLabel(response){
-  return response?.source === 'local_emercoin_core' ? 'local Emercoin Core' : 'emerapi.info fallback';
+  return response?.source === 'local_emercoin_core' ? 'local Emercoin Core' : String(response?.source || 'Public lookup') + ' fallback';
 }
 
 function renderResolvedWormRecord(record, source){
@@ -1384,12 +1390,35 @@ document.getElementById('seeAsTab')?.addEventListener('click', async ()=>{
   } catch {}
 });
 
+// Transfer ordinary protection preferences only. Never import logging consent,
+// wallet or Suite connections, disabled protection, or replacement Benji rules.
+function portableSettings(config) {
+  const out = {};
+  if (['baseline','moderate','strict'].includes(config.mode)) out.mode = config.mode;
+  for (const key of ['whitelist','whitelistPaths','blacklist','blacklistPaths','whitelistExactHosts','denyHosts']) {
+    if (!(key in config)) continue;
+    const entries = config[key];
+    if (!Array.isArray(entries) || entries.length > 1000 ||
+        entries.some(v => typeof v !== 'string' || !v.trim() || v.length > 2048)) {
+      throw new Error('Invalid list of sites.');
+    }
+    out[key] = entries;
+  }
+  const modules = {};
+  for (const key of ['canvasNoise','audioNoise','webglNoise','perfQuantize','navigatorClamp','timezone','storageHygiene','stripHeadersLimited']) {
+    if (typeof config.modules?.[key] === 'boolean') modules[key] = config.modules[key];
+  }
+  if (Object.keys(modules).length) out.modules = modules;
+  if (!Object.keys(out).length) throw new Error('No compatible protection settings found.');
+  return out;
+}
+
 document.getElementById('exportConfig')?.addEventListener('click', async () => {
   const status = document.getElementById('status');
   try {
     const response = await chrome.runtime.sendMessage({ type: 'GET_CONFIG' });
     if (!response || !response.ok) throw new Error(response?.error || 'Configuration unavailable');
-    const exportConfig = { ...response.config, benjiEndpoints: [], suite: undefined };
+    const exportConfig = portableSettings(response.config);
     const payload = JSON.stringify(exportConfig, null, 2) + '\n';
     const objectUrl = URL.createObjectURL(new Blob([payload], { type: 'application/json' }));
     const anchor = document.createElement('a');
@@ -1399,7 +1428,7 @@ document.getElementById('exportConfig')?.addEventListener('click', async () => {
     anchor.click();
     anchor.remove();
     URL.revokeObjectURL(objectUrl);
-    if (status) { status.textContent = 'Configuration exported without private endpoint bindings'; status.className = 'small ok'; }
+    if (status) { status.textContent = 'Settings exported. Site lists are included.'; status.className = 'small ok'; }
   } catch (error) {
     if (status) { status.textContent = String(error?.message || error); status.className = 'small'; }
   }
@@ -1415,13 +1444,14 @@ document.getElementById('configImportFile')?.addEventListener('change', async (e
   try {
     const file = input.files?.[0];
     if (!file) return;
+    if (file.size > 1024 * 1024) throw new Error('Choose a settings file smaller than 1 MB.');
     const imported = JSON.parse(await file.text());
     if (!imported || typeof imported !== 'object' || Array.isArray(imported)) throw new Error('Configuration must be a JSON object');
-    const response = await chrome.runtime.sendMessage({ type: 'SET_CONFIG', config: imported });
+    const response = await chrome.runtime.sendMessage({ type: 'SET_CONFIG', config: portableSettings(imported) });
     if (!response || !response.ok) throw new Error(response?.error || 'Import failed');
     await loadConfig();
     await updateLogs();
-    if (status) { status.textContent = 'Configuration imported'; status.className = 'small ok'; }
+    if (status) { status.textContent = 'Settings imported. Benji rules and connections were kept.'; status.className = 'small ok'; }
   } catch (error) {
     if (status) { status.textContent = String(error?.message || error); status.className = 'small'; }
   } finally {
@@ -1458,6 +1488,12 @@ async function openPreview(comparisonId, meta){
     if (status) { status.textContent = String(error?.message || error); status.className = 'small'; }
   }
 }
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  closePreview();
+  closeWhitelistChooser();
+  closeBlacklistChooser();
+});
 function closePreview(){
   try { const modal = document.getElementById('previewModal'); if (modal){ modal.classList.remove('open'); modal.setAttribute('aria-hidden','true'); } } catch {}
 }
@@ -1475,14 +1511,8 @@ function collectWipeTypes(){
     wd_localStorage: 'localStorage',
     wd_indexedDB: 'indexedDB',
     wd_serviceWorkers: 'serviceWorkers',
-    wd_webSQL: 'webSQL',
     wd_fileSystems: 'fileSystems',
-    wd_formData: 'formData',
-    wd_passwords: 'passwords',
-    wd_autofill: 'autofill',
-    wd_siteSettings: 'siteSettings',
-    wd_pluginData: 'pluginData',
-    wd_appcache: 'appcache'
+    wd_formData: 'formData'
   };
   const out = [];
   for (const id in map){ const el = document.getElementById(id); if (el && el.checked) out.push(map[id]); }
@@ -1491,17 +1521,20 @@ function collectWipeTypes(){
 async function doWipe(){
   const btn = document.getElementById('wd_wipe');
   const status = document.getElementById('wd_status');
-  const preset = document.getElementById('wd_preset')?.value || 'all';
+  const preset = document.getElementById('wd_preset').value;
   const types = collectWipeTypes();
   if (!types.length){ if (status){ status.textContent = 'Select at least one type'; status.className='small'; } return; }
   try {
-    btn.disabled = true; if (status){ status.textContent = 'Wiping…'; status.className='small'; }
-    const res = await chrome.runtime.sendMessage({ type: 'WIPE_DATA', preset, types });
+    const range = document.getElementById('wd_preset').selectedOptions[0].textContent;
+    const selected = [...document.querySelectorAll('input[id^="wd_"]:checked')].map(el => el.closest('label').textContent.trim());
+    if (!confirm(['Clear browser data for this profile?', range, selected.join(', '), 'You may be signed out of sites. This cannot be undone.'].join('\n\n'))) return;
+    btn.disabled = true; if (status){ status.textContent = 'Clearing…'; status.className='small'; }
+    const res = await chrome.runtime.sendMessage({ type: 'WIPE_DATA', preset, types, confirmed:true });
     if (res && res.ok){ if (status){ status.textContent = `Done (${(res.wiped||[]).length} types)`; status.className='small ok'; } }
     else { if (status){ status.textContent = `Failed: ${res && res.error ? res.error : 'unknown error'}`; status.className='small'; } }
   } catch (e) {
     if (status){ status.textContent = `Error: ${String(e&&e.message||e)}`; status.className='small'; }
-  } finally { btn.disabled = false; setTimeout(()=>{ if (status) status.textContent=''; }, 2000); }
+  } finally { btn.disabled = false; }
 }
 document.getElementById('wd_wipe')?.addEventListener('click', doWipe);
 // Copy preview
@@ -1720,42 +1753,16 @@ async function loadConfig(){
   const mode = document.getElementById('mode');
   if (mode) mode.value = cfg.mode || 'strict';
   syncSimpleControls(cfg);
-  const ids = ['canvasNoise','audioNoise','webglNoise','perfQuantize','navigatorClamp','storageHygiene','blockBeacons'];
+  const ids = ['canvasNoise','audioNoise','webglNoise','perfQuantize','navigatorClamp','timezone','storageHygiene'];
   for (const id of ids){
     const el = document.getElementById(id);
     if (el) el.checked = !!(cfg.modules||{})[id];
   }
-  // Apply Benji (global enable) and Audit state to UI
-  const benji = document.getElementById('benji');
-  const auditBtn = document.getElementById('auditToggle');
-  if (benji){
-    const on = cfg.enabled !== false;
-    benji.classList.toggle('on', on);
-    benji.classList.toggle('off', !on);
-    benji.setAttribute('aria-pressed', on ? 'true' : 'false');
-    benji.title = 'Global protection';
-    benji.textContent = on ? 'Protection on' : 'Protection off';
-  }
-  if (auditBtn){
-    const on = !!cfg.auditMode;
-    auditBtn.classList.toggle('on', on);
-    auditBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
-    auditBtn.textContent = on ? 'Diagnostics on' : 'Diagnostics off';
-  }
-  // Toggle visibility of Full log button based on audit mode
-  const fullLogBtn = document.getElementById('fullLog');
-  if (fullLogBtn) fullLogBtn.style.display = cfg.auditMode ? '' : 'none';
+  syncActivityControls(cfg);
   // Threat scope button initial label
   const scopeBtn = document.getElementById('threatScope');
   if (scopeBtn) scopeBtn.textContent = `Scope: ${cfg.statsPerTab ? 'This tab' : 'Global'}`;
-  // Poisoning config (beta)
-  const pc = (cfg.modules && cfg.modules.poisonConfig) || {};
-  const pcIds = ['poisonIncludeRid','poisonIncludeJitter'];
-  pcIds.forEach((id)=>{ const el = document.getElementById(id); if (el) el.checked = (pc[id] !== false); });
-  const pii = document.getElementById('poisonIncludeSyntheticPII');
-  if (pii) pii.checked = !!pc.poisonIncludeSyntheticPII;
-  const marker = document.getElementById('poisonDebugMarker');
-  if (marker) marker.checked = !!pc.poisonDebugMarker;
+  const pc = cfg.modules?.poisonConfig || {};
   // Custom defunct names list
   renderDefunctList(Array.isArray(pc.defunctNames) ? pc.defunctNames : []);
   benjiEndpointBindings = Array.isArray(cfg.benjiEndpoints) ? cfg.benjiEndpoints : [];
@@ -1796,33 +1803,22 @@ async function loadConfig(){
 
 async function saveConfig(){
   const mode = document.getElementById('mode')?.value || 'strict';
-  const ids = ['canvasNoise','audioNoise','webglNoise','perfQuantize','navigatorClamp','storageHygiene','blockBeacons'];
+  const ids = ['canvasNoise','audioNoise','webglNoise','perfQuantize','navigatorClamp','timezone','storageHygiene'];
   const modules = {};
   for (const id of ids){
     const el = document.getElementById(id); modules[id] = !!el.checked;
   }
-  const enabled = document.getElementById('benji')?.classList.contains('on');
-  const auditMode = document.getElementById('auditToggle')?.classList.contains('on');
-  // Collect poisoning config
-  const poisonConfig = {
-    poisonIncludeRid: !!document.getElementById('poisonIncludeRid')?.checked,
-    poisonIncludeJitter: !!document.getElementById('poisonIncludeJitter')?.checked,
-    poisonIncludeSyntheticPII: !!document.getElementById('poisonIncludeSyntheticPII')?.checked,
-    poisonObjective: 'attribution_resistance',
-    poisonDebugMarker: !!document.getElementById('poisonDebugMarker')?.checked,
-    defunctNames: getDefunctList()
-  };
-  modules.poisonConfig = poisonConfig;
-  const config = {
-    mode,
-    modules,
-    enabled,
-    auditMode,
-    // preserve denyHosts managed by SW default; user options only manage mode/modules
-  };
-  await chrome.runtime.sendMessage({ type: 'SET_CONFIG', config });
+  modules.poisonConfig = { defunctNames: getDefunctList() };
   const status = document.getElementById('status');
-  status.textContent = 'Saved';
+  try {
+    const reply = await chrome.runtime.sendMessage({ type:'SET_CONFIG', config:{ mode, modules } });
+    if (!reply?.ok) throw new Error(reply?.error || 'Could not save browser controls.');
+  } catch (error) {
+    status.textContent = error.message;
+    status.className = 'small';
+    return;
+  }
+  status.textContent = 'Saved. Reload open pages to apply changes.';
   status.className = 'small ok';
   setTimeout(()=>{ status.textContent=''; status.className='small'; }, 1500);
 }
@@ -1835,7 +1831,8 @@ function renderLogs(logs){
   if (!empty || !table || !body) return;
   body.innerHTML = '';
   latestEndpointEvents = Array.isArray(logs) ? logs : [];
-  renderBenjiEndpoints();
+  // Do not replace a user's unsaved rule editor during the periodic refresh.
+  if (!document.querySelector('.benji-edit-panel:not([hidden])')) renderBenjiEndpoints();
   // Show all items (newest first); scroll container in options.html limits visible rows
   const items = (logs || []).slice().reverse();
   if (!items.length){
@@ -1850,7 +1847,7 @@ function renderLogs(logs){
     function td(text){ const el = document.createElement('td'); el.style.padding = '6px 8px'; el.textContent = text; return el; }
     const t = timeStr(l.time ?? l.ts);
     const r = String(l.ruleId || '');
-    const isAudit = (String(l.action||'').toLowerCase()==='audit') || r.includes('(audit)');
+    const isAudit = String(l.action||'').toLowerCase().endsWith('audit') || r.includes('(audit)');
     tr.appendChild(td(t));
     // Column 2: resolve the complete URL from the current in-memory event buffer.
     {
@@ -1872,13 +1869,14 @@ function renderLogs(logs){
     // Before/after bodies live only in extension session memory and expire with the browser session.
     if (l.comparisonId && !isAudit){
       const el = document.createElement('td'); el.style.padding = '6px 8px';
-      const link = document.createElement('span'); link.className = 'link'; link.textContent = String(l.action || '') === 'benji_modify' ? 'Counterplay delivered' : 'View before / after';
+      const link = document.createElement('button'); link.type = 'button'; link.className = 'link'; link.textContent = String(l.action || '') === 'benji_modify' ? 'Request changed' : 'View before / after';
       link.addEventListener('click', ()=>{
         openPreview(l.comparisonId, { endpointId: l.request?.endpointId||'', method: l.request?.method||'' });
       });
       el.appendChild(link); tr.appendChild(el);
     } else {
-      const ruleTd = td(isAudit ? 'audit' : r);
+      const results = {redirect:'Redirected', block:'Blocked', suppress:'Suppressed', unchanged:'No recorded change', 'browsingData.remove':'Cleared'};
+      const ruleTd = td(isAudit ? 'Observed' : results[l.action] || r);
       ruleTd.style.whiteSpace = 'nowrap';
       tr.appendChild(ruleTd);
     }
@@ -1896,11 +1894,11 @@ function renderLogs(logs){
     bbtn.title = 'Add to blacklist: choose domain or path';
     const benjiButton = document.createElement('button');
     const delivered = String(l.action || '') === 'benji_modify';
-    benjiButton.textContent = delivered ? 'View delivered counterplay' : 'Fight back';
+    benjiButton.textContent = delivered ? 'Compare changes' : 'Fight back';
     benjiButton.className = delivered ? 'benji-proof-button' : 'secondary';
     benjiButton.style.padding = '4px 8px';
     benjiButton.style.marginLeft = '8px';
-    benjiButton.title = delivered ? 'Open the exact before and after for this delivered counterplay.' : 'Bring this real URL into Fight back, review its counterplay, then arm Benji.';
+    benjiButton.title = delivered ? 'Compare the recorded request previews.' : 'Bring this real URL into Fight back, review its counterplay, then arm Benji.';
     benjiButton.setAttribute('aria-describedby', 'benjiTermsHelp');
     actionTd.appendChild(wbtn);
     actionTd.appendChild(bbtn);
@@ -1958,9 +1956,7 @@ document.querySelectorAll('#modeButtons button[data-mode]').forEach(button => {
     const select = document.getElementById('mode');
     if (select) select.value = mode;
     syncSimpleControls({ mode, enabled: document.getElementById('benji')?.classList.contains('on') });
-    const response = await chrome.runtime.sendMessage({ type: 'GET_CONFIG' });
-    const config = response?.ok ? response.config : {};
-    await chrome.runtime.sendMessage({ type: 'SET_CONFIG', config: { ...config, mode } });
+    await chrome.runtime.sendMessage({ type: 'SET_CONFIG', config: { mode } });
   });
 });
 
@@ -1983,7 +1979,7 @@ async function updateThreats(){
       const count = (cfg.statsPerTab && typeof res.perTab === 'number') ? res.perTab : (res.threats || 0);
       if (el) el.textContent = String(count);
       const summary = document.getElementById('activitySummary');
-      if (summary) summary.textContent = count ? `${count} request${count === 1 ? '' : 's'} protected` : 'Nothing needs your attention';
+      if (summary) summary.textContent = count ? `${count} event${count === 1 ? '' : 's'} recorded` : 'Nothing needs your attention';
       // Update scope label
       const scopeLabel = document.getElementById('threatsScopeLabel');
       if (scopeLabel) scopeLabel.textContent = cfg.statsPerTab ? '(scope: this tab)' : '(scope: global)';
@@ -2217,107 +2213,102 @@ document.getElementById('threatScope')?.addEventListener('click', async ()=>{
     updateThreats();
   } catch {}
 });
-document.getElementById('benji')?.addEventListener('click', async (e)=>{
-  const btn = e.currentTarget;
-  btn.classList.toggle('on');
-  btn.classList.toggle('off');
-  const enabled = btn.classList.contains('on');
-  btn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
-  btn.title = 'Global protection';
-  btn.textContent = enabled ? 'Protection on' : 'Protection off';
-  syncSimpleControls({ mode: document.getElementById('mode')?.value || 'strict', enabled });
-  const res = await chrome.runtime.sendMessage({ type: 'GET_CONFIG' });
-  const cfg = (res && res.ok) ? res.config : {};
-  await chrome.runtime.sendMessage({ type: 'SET_CONFIG', config: { ...cfg, enabled } });
-});
-
-document.getElementById('auditToggle')?.addEventListener('click', async (e)=>{
-  const btn = e.currentTarget;
-  btn.classList.toggle('on');
-  const on = btn.classList.contains('on');
-  btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-  try {
-    const stats = await chrome.runtime.sendMessage({ type: 'GET_STATS' });
-    const count = (stats && stats.ok) ? (stats.threats||0) : 0;
-    btn.textContent = on ? `Diagnostics on (${count})` : 'Diagnostics off';
-  } catch { btn.textContent = on ? 'Diagnostics on' : 'Diagnostics off'; }
-  const res = await chrome.runtime.sendMessage({ type: 'GET_CONFIG' });
-  const cfg = (res && res.ok) ? res.config : {};
-  await chrome.runtime.sendMessage({ type: 'SET_CONFIG', config: { ...cfg, auditMode: on } });
-});
-
-// Full log view
-async function openFullLog(){
-  try {
-    const res = await chrome.runtime.sendMessage({ type: 'GET_LOGS' });
-    const logs = (res && res.ok) ? (res.logs||[]) : [];
-    const rows = logs.map(l=>{
-      const time = timeFull(l.time);
-      const method = l.request?.method||'';
-      const url = l.request?.endpointId||'';
-      const rule = String(l.ruleId||'');
-      const action = String(l.action||'');
-      const initiator = l.request?.sourceId||'';
-      const referrer = l.referrer||'';
-      const win = l.client?.win ? 'yes' : 'no';
-      const platform = l.client?.platform||'';
-      const tz = l.client?.tz||'';
-      const lang = l.client?.lang||'';
-      return `<tr>
-        <td>${time}</td>
-        <td>${method}</td>
-        <td>${escapeHtml(url)}</td>
-        <td>${rule}</td>
-        <td>${action}</td>
-        <td>${escapeHtml(initiator)}</td>
-        <td>${escapeHtml(referrer)}</td>
-        <td>${win}</td>
-        <td>${escapeHtml(platform)}</td>
-        <td>${escapeHtml(tz)}</td>
-        <td>${escapeHtml(lang)}</td>
-      </tr>`;
-    }).join('');
-    const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Privateness — Full Log</title>
-      <style>
-        :root{color-scheme:dark}
-        body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Arial,sans-serif;margin:0;padding:16px;background:#0b0f12;color:#e6ebf1}
-        h1{font-size:18px;margin:0 0 12px}
-        .muted{color:#7b8693}
-        .wrap{overflow:auto;border:1px solid #1f2630;border-radius:10px}
-        table{width:100%;border-collapse:collapse}
-        th,td{padding:8px 10px;border-bottom:1px solid #1f2630;text-align:left;font-size:12px;vertical-align:top}
-        th{color:#7b8693;position:sticky;top:0;background:#0f1418}
-      </style>
-    </head><body>
-      <h1>Privateness — Full Log</h1>
-      <div class="muted" style="margin-bottom:10px">${logs.length} entr${logs.length===1?'y':'ies'} total. This view updates only when reopened.</div>
-      <div class="wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Time</th><th>Method</th><th>URL</th><th>Rule</th><th>Action</th><th>Initiator</th><th>Referrer</th><th>Win</th><th>Platform</th><th>TZ</th><th>Lang</th>
-            </tr>
-          </thead>
-          <tbody>${rows}</tbody>
-        </table>
-      </div>
-    </body></html>`;
-    const w = window.open();
-    if (w && w.document) { w.document.open(); w.document.write(html); w.document.close(); }
-  } catch {}
+function syncActivityControls(cfg) {
+  const on = cfg.loggingEnabled === true;
+  const audit = cfg.auditMode === true;
+  const active = cfg.enabled !== false;
+  const byId = id => document.getElementById(id);
+  byId('activityLoggingStatus').classList.toggle('on', on && active);
+  byId('loggingStatusTitle').textContent = !on ? 'Activity logging is off' :
+    !active ? 'Activity logging is paused' : audit ? 'Diagnostics and logging are on' : 'Activity logging is on';
+  byId('loggingStatusDetail').textContent = !on
+    ? 'No activity history is kept. Turn on logging to compare requests on this device. Comparisons may contain private details.'
+    : !active ? 'Logging resumes when you turn protection back on.'
+    : audit ? 'Diagnostics observes requests without blocking or changing them. Turning off logging also ends diagnostics.'
+    : 'Up to 100 recent events. Comparisons may contain private details. Turning off logging clears them.';
+  byId('loggingActions').hidden = !on;
+  byId('activityFeedback').textContent = '';
+  document.querySelector('.benji-proof-note').textContent = !on
+    ? 'Turn on logging to see changes here. Your rules work with logging off.'
+    : 'Counts show local changes in recent activity. They cannot confirm server receipt.';
+  byId('loggingOffNotice').hidden = on;
+  byId('loggedActivityContent').hidden = !on;
+  const toggle = byId('toggleActivityLogging');
+  toggle.textContent = on ? 'Turn off logging' : 'Turn on logging';
+  toggle.setAttribute('aria-pressed', String(on));
+  const diag = byId('auditToggle');
+  diag.classList.toggle('on', audit);
+  diag.setAttribute('aria-pressed', String(audit));
+  diag.textContent = audit ? 'Diagnostics on' : 'Diagnostics off';
+  if (byId('fullLog')) byId('fullLog').style.display = audit ? '' : 'none';
+  const power = byId('benji');
+  power.classList.toggle('on', active);
+  power.classList.toggle('off', !active);
+  power.setAttribute('aria-pressed', String(active));
+  power.textContent = active ? 'Protection on' : 'Protection off';
+  syncSimpleControls(cfg);
+  if (active && audit) byId('protectionStatusText').textContent = 'Observing requests only';
+  byId('protectionReload').hidden = active;
+  if (!on || !active) forgetActivityView();
 }
 
-function escapeHtml(s){
-  return String(s||'').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[c]));
+function forgetActivityView() {
+  closePreview();
+  for (const id of ['previewBefore','previewAfter','previewMeta']) {
+    const node = document.getElementById(id);
+    if (node) node.textContent = '';
+  }
+  closeWhitelistChooser();
+  closeBlacklistChooser();
+  announcedBenjiProofs.clear();
+  if (latestEndpointEvents.length) renderLogs([]);
+  document.getElementById('threats').textContent = '0';
 }
 
-document.getElementById('fullLog')?.addEventListener('click', openFullLog);
+async function changeActivity(button, request) {
+  button.disabled = true;
+  const feedback = document.getElementById('activityFeedback');
+  feedback.textContent = '';
+  try {
+    const reply = await chrome.runtime.sendMessage(request);
+    if (!reply?.ok) throw new Error(reply?.error || 'Could not save the change.');
+    if (reply.config) syncActivityControls(reply.config);
+    else {
+      forgetActivityView();
+      feedback.textContent = 'Activity cleared.';
+    }
+    await Promise.all([updateThreats(), updateLogs()]);
+  } catch (error) {
+    feedback.textContent = error.message || 'Could not update activity.';
+  } finally { button.disabled = false; }
+}
+for (const [id, key] of [['toggleActivityLogging','loggingEnabled'], ['auditToggle','auditMode'], ['benji','enabled']]) {
+  const button = document.getElementById(id);
+  button.addEventListener('click', () => changeActivity(button, {
+    type:'SET_CONFIG', config:{ [key]:button.getAttribute('aria-pressed') !== 'true' }
+  }));
+}
+document.getElementById('clearActivityLogs').addEventListener('click', event =>
+  changeActivity(event.currentTarget, { type:'CLEAR_ACTIVITY_LOGS' }));
+document.getElementById('viewActivityLogs').addEventListener('click', () => {
+  const recent = document.getElementById('recentActivity');
+  recent.open = true;
+  recent.scrollIntoView({block:'start'});
+  void updateLogs();
+});
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local') return;
+  if (changes.config?.newValue) syncActivityControls(changes.config.newValue);
+  if (changes.recent_events && !changes.recent_events.newValue) forgetActivityView();
+});
 
 // Privacy Policy hover preview (CSP-safe; no inline script)
 document.addEventListener('DOMContentLoaded', ()=>{
   document.querySelectorAll('.modal').forEach(modal => document.body.appendChild(modal));
   const advancedContent = document.querySelector('#advancedTools > .disclosure-content');
   document.querySelectorAll('.advanced-relocate').forEach(panel => advancedContent?.appendChild(panel));
+  const saveRow = document.getElementById('save')?.parentElement;
+  if (saveRow) advancedContent?.appendChild(saveRow);
   try {
     const link = document.getElementById('ppLink');
     const tip = document.getElementById('ppPreview');

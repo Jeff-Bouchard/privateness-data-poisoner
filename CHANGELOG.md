@@ -2,6 +2,36 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.23.0] - 2026-12-22
+
+Built on the 0.22.2 RC1 review below.
+
+- Protection now runs before a page's first line, in every frame, and in workers a page builds from its own text. Before, sites could read the real values at page start or through any small frame.
+- A page can no longer read your exceptions, blocked sites or Benji addresses. Matching and rewriting moved out of the page into the extension's own side.
+- Pages no longer see a marker property, replaced function text or the extension's address in error messages. The extension no longer exposes any file to web pages.
+- The real time zone no longer shows through `Date` text, hours, old dates, parsed dates or `Temporal`. All answers match a browser that really lives in the zone shown.
+- Sites get the time zone and language they ask for. Before, an explicit UTC time or a French price was replaced by the presented zone and English.
+- Fixed `WebSocket.OPEN` and its companions being missing, which stopped live connections on some sites. Fixed date subclasses and `constructor` checks.
+- Requests the extension does not understand (binary, plain text, compressed) are sent byte for byte. Before, some were replaced by `{}`. Forms with files, one-object-per-line data and blobs are now handled.
+- In Brave, canvas and audio are left to Brave. The second layer altered a page's own picture on every export.
+- Wallet publishing, checked against Emercoin Core 0.8.8: a name given to someone else is now recognized as not yours, a record changed after review is detected by its transaction, a name waiting for a block is explained, and Core's own error text is shown.
+- Removing an exception now also removes the exact host added with it. Before, tracker blocking stayed off for that host.
+- `ref` and `referrer` are removed only when you follow a link to another site. Removing them everywhere gave wrong answers on services such as GitHub. Paths named `/events`, `/track` and `/p2` are blocked only for third parties.
+- Suite invites that name a port ask first instead of being refused, because every invite the Suite writes names one.
+- New switch: Hide my time zone and language.
+- Tests that used a pretend wallet or a pretend Suite were replaced by tests that start the real ones.
+
+## [0.22.2 RC1] - 2026-12-22
+
+- Replaced the page-readable configuration element with a filtered policy delivered through the scripting API. Local storage is limited to extension contexts. Sensitive operations require messages from the extension interface.
+- Restored the logging controls and synchronized them with diagnostics. A comparison indicates a local change. It cannot establish receipt by a collector.
+- Made Benji matching exact for origin and path, including path case. Preserved untouched Request bodies and repeated form fields.
+- Kept portable settings separate from private connections, logging consent and Benji rules. Removed the unused master password prompt and unsupported options.
+- Added a review step for clearing browser data. Nothing is selected initially. The initial time range is one hour.
+- Bound prepared WORM writes to the wallet address, RPC user and existing record snapshot. Concurrent confirmations can consume a plan only once. Redirects are rejected.
+- Rejected invalid Suite status data and unsupported Skywire ports. Invites identify the receiving desk before opening.
+- Added desktop regression tests, corrected icons and aligned both privacy notices. This is a local candidate for review.
+
 ## [0.22.1] - 2026-12-21
 
 - In Brave, the extension now presents Brave: name, version, language list and `Sec-GPC` all match what Brave itself sends. 0.22.0 claimed Google Chrome 140 while Brave's ordinary requests said Brave 159.

@@ -27,7 +27,7 @@
   </section>
 
   <section>
-    <h2>This computer</h2>
+    <h2>Direct connection</h2>
     <dl id="checks"></dl>
     <p class="note">Your Suite reports these. Running does not mean your traffic is using them.</p>
     <button id="again" class="secondary" type="button">Check again</button>
@@ -41,7 +41,7 @@
         <input id="mesh" type="text" autocomplete="off" spellcheck="false" aria-describedby="mesh-note">
         <button type="submit">Save</button>
       </div>
-      <p id="mesh-note" class="note">On the computer that runs your Suite, open its Console and find "From anywhere · Skywire". Invites work once and expire after 15 minutes.</p>
+      <p id="mesh-note" class="note">On the computer that runs your Suite, open its Console and find "From anywhere · Skywire". Only open invites through a Skywire page you trust. Its scripts can read the code.</p>
     </form>
     <div id="mesh-saved" hidden>
       <p>Saved node: <code id="mesh-address"></code></p>
@@ -54,7 +54,7 @@
   <details>
     <summary>Addresses</summary>
     <form id="address-form">
-      <label for="local">Suite on this computer</label>
+      <label for="local">Direct Suite address</label>
       <input id="local" type="url" spellcheck="false">
       <label for="desk">Skywire in a tab</label>
       <input id="desk" type="url" spellcheck="false">

@@ -81,8 +81,7 @@ export function parseMeshInput(input) {
 // (deskhost/browseorigin_js.go reads URL.hostname; seen at commit a199b751, December 2026).
 export function hasLostPort(address) { return /:\d+$/.test(address || ''); }
 
-// Skywire reads the same keys after '#'. A fragment never leaves the browser, so the site that
-// serves the desk sees neither which node is opened nor a one-time invite code.
+// The initial HTTP request excludes the fragment. The desk’s JavaScript can still read it.
 export function meshLink(deskUrl, address, path) {
   const site = `${address}${path && path.startsWith('/') ? path : '/mesh'}`;
   return `${normalizeOrigin(deskUrl)}/#skynet=${encodeURIComponent(site)}&kiosk=1`;

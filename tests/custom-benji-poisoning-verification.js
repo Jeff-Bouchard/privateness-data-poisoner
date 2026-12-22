@@ -46,6 +46,7 @@ const server = http.createServer((request, response) => {
     const extensionId = new URL(workers[0].url()).host;
     const options = await context.newPage();
     await options.goto(`chrome-extension://${extensionId}/options.html`);
+    await options.locator('#emercoinPasswordState').filter({ hasText:'password stored' }).waitFor({ state:'attached' });
     const configured = await options.evaluate(async endpointValue => {
       document.getElementById('benjiEndpointLabel').value = 'Custom policy verification';
       document.getElementById('benjiEndpointUrl').value = endpointValue;
@@ -106,10 +107,10 @@ const server = http.createServer((request, response) => {
     await options.evaluate(() => updateLogs());
     await options.locator('.benji-binding.delivered').waitFor();
     assert.equal(await options.locator('#benjiProvedCount').textContent(), '1');
-    assert.match(await options.locator('.benji-delivered-title').textContent(), /Counterplay delivered/);
-    assert.equal(await options.locator('.benji-proof-button').filter({ hasText: 'View exactly what changed' }).count(), 1);
-    assert.equal(await options.locator('#benjiToastTitle').textContent(), 'Counterplay delivered');
-    await options.locator('.benji-proof-button').filter({ hasText: 'View exactly what changed' }).click();
+    assert.match(await options.locator('.benji-delivered-title').textContent(), /Request changed/);
+    assert.equal(await options.locator('.benji-proof-button').filter({ hasText: 'Compare before and after' }).count(), 1);
+    assert.equal(await options.locator('#benjiToastTitle').textContent(), 'Request changed');
+    await options.locator('.benji-proof-button').filter({ hasText: 'Compare before and after' }).click();
     await options.waitForFunction(() => document.getElementById('previewModal')?.getAttribute('aria-hidden') === 'false');
     assert.equal(await options.locator('#previewModal').getAttribute('aria-hidden'), 'false');
     assert.equal(await options.locator('#previewBefore').textContent(), JSON.stringify({
@@ -120,7 +121,7 @@ const server = http.createServer((request, response) => {
     await options.locator('#previewClose').click();
     await options.setViewportSize({ width: 1440, height: 1000 });
     await options.evaluate(() => window.scrollTo(0, document.querySelector('#fightBack').offsetTop - 8));
-    const deliveredScreenshot = path.resolve(__dirname, '..', '..', '..', 'outputs', 'privateness-0.18.0-counterplay-delivered.png');
+    const deliveredScreenshot = path.join(profilePath, 'screenshots', 'privateness-0.18.0-counterplay-delivered.png');
     await options.screenshot({ path: deliveredScreenshot });
     // Requests that arrive together must each leave their own proof in the log.
     await page.evaluate(target => Promise.all(Array.from({ length: 20 }, () => fetch(target, {
