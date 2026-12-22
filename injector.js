@@ -1,5 +1,5 @@
-/* Privateness.network Data Poisoner: Active Warfare MV3 - injector.js (page world)
-   Patches high-value fingerprinting/analytics surfaces with deterministic, per-origin noise.
+/* PrivateNESS Attribution Resistance - injector.js (page world)
+   Patches high-value fingerprinting/analytics surfaces with deterministic, cohort-shaped noise.
    This file runs in page world via script injection from content.js
 */
 (function () {
@@ -25,7 +25,7 @@
     const s = String(m||'').toLowerCase();
     if (['baseline','conservative','light'].includes(s)) return 'baseline';
     if (['moderate','standard','balanced','aggressive'].includes(s)) return 'moderate';
-    if (['strict','maximum','max','active_warfare','warfare'].includes(s)) return 'strict';
+    if (['strict','maximum','max','active_data_poisoning','attribution_resistance'].includes(s)) return 'strict';
     return 'moderate';
   }
   let MODE = normalizeMode(CFG.mode);
@@ -35,6 +35,7 @@
   let WHITELIST_PATHS = Array.isArray(CFG.whitelistPaths) ? CFG.whitelistPaths : [];
   let BLACKLIST = Array.isArray(CFG.blacklist) ? CFG.blacklist : [];
   let BLACKLIST_PATHS = Array.isArray(CFG.blacklistPaths) ? CFG.blacklistPaths : [];
+  let BENJI_ENDPOINTS = Array.isArray(CFG.benjiEndpoints) ? CFG.benjiEndpoints : [];
   // Track whether the current page itself is whitelisted (domain or path)
   let PAGE_WHITELISTED = false;
   // Custom defunct names from config (for brand/company/org replacement)
@@ -50,6 +51,18 @@
     'api.segment.io','api.amplitude.com','api.mixpanel.com','bat.bing.com',
     'px.ads.linkedin.com','analytics.tiktok.com','business-api.tiktok.com','connect.facebook.net'
   ]));
+
+  const COMPATIBILITY_BYPASS_DOMAINS = [
+    'youtube.com', 'youtu.be', 'youtube-nocookie.com', 'googlevideo.com',
+    'ytimg.com', 'youtubei.googleapis.com', 'yt3.ggpht.com', 'yt3.googleusercontent.com'
+  ];
+  function isCompatibilityBypassHost(hostname){
+    const host = String(hostname || '').toLowerCase().replace(/\.$/, '');
+    return COMPATIBILITY_BYPASS_DOMAINS.some(domain => host === domain || host.endsWith(`.${domain}`));
+  }
+  function isCompatibilityBypassUrl(url){
+    try { return isCompatibilityBypassHost(new URL(url, location.href).hostname); } catch { return false; }
+  }
 
   function normalizePathKey(input){
     try { const u = new URL(input, location.href); return u.origin + u.pathname; } catch { return String(input||'').split('?')[0].split('#')[0]; }
@@ -157,10 +170,31 @@
     } catch { return false; }
   }
 
+  function benjiBindingForUrl(url){
+    try {
+      const candidate = new URL(url, location.href);
+      if (isCompatibilityBypassHost(candidate.hostname)) return null;
+      for (const binding of BENJI_ENDPOINTS) {
+        if (!binding || binding.enabled === false || !binding.endpoint) continue;
+        try {
+          const endpoint = new URL(binding.endpoint);
+          if (candidate.origin !== endpoint.origin) continue;
+          const candidatePath = candidate.pathname || '/';
+          const endpointPath = endpoint.pathname || '/';
+          if (candidatePath === endpointPath || candidatePath.startsWith(endpointPath.endsWith('/') ? endpointPath : endpointPath + '/')) {
+            return binding;
+          }
+        } catch {}
+      }
+    } catch {}
+    return null;
+  }
+
   function isMatch(url){
     try {
       // Blacklist wins over whitelist
       if (isBlacklisted(url)) return true;
+      if (isCompatibilityBypassUrl(url)) return false;
       if (isWhitelisted(url)) return false;
       const u = new URL(url, location.href);
       // Conservative stability bypass: do not target same-origin application APIs
@@ -184,15 +218,17 @@
         p.includes('/r/collect') ||
         p.includes('/batch') ||
         /collect|analytics|beacon|track|pixel|measure/.test(p) ||
-        [...u.searchParams].some(([k]) => /^(utm_|gclid|fbclid|msclkid|mc_eid)/i.test(k)) ||
-        (MODE === 'strict' && isYouTubeTelemetry(url))
+        [...u.searchParams].some(([k]) => /^(utm_|gclid|fbclid|msclkid|mc_eid)/i.test(k))
       );
     } catch {}
     return false;
   }
   function shouldPoison(url){
     if (!ENABLED) return false;
-    // If the current page is whitelisted, skip poisoning entirely
+    if (isCompatibilityBypassUrl(url)) return false;
+    // An exact rule explicitly armed by the user overrides ordinary detection
+    // and site allow rules. Hard compatibility bypasses remain authoritative.
+    if (benjiBindingForUrl(url)) return true;
     if (PAGE_WHITELISTED) return false;
     return isMatch(url);
   }
@@ -203,9 +239,6 @@
   const seed = xmur3(KEY + '::' + location.origin)();
   const rand = mulberry32(seed);
   const randSigned = () => (rand() - 0.5);
-
-  // Internal flag for YT noise: strict mode only
-  let YT_TELEMETRY_NOISE = (MODE === 'strict');
 
   // Apply new config at runtime (live whitelist updates, etc.)
   function applyCfg(next){
@@ -219,7 +252,7 @@
       WHITELIST_PATHS = Array.isArray(CFG.whitelistPaths) ? CFG.whitelistPaths : [];
       BLACKLIST = Array.isArray(CFG.blacklist) ? CFG.blacklist : [];
       BLACKLIST_PATHS = Array.isArray(CFG.blacklistPaths) ? CFG.blacklistPaths : [];
-      YT_TELEMETRY_NOISE = (MODE === 'strict');
+      BENJI_ENDPOINTS = Array.isArray(CFG.benjiEndpoints) ? CFG.benjiEndpoints : [];
       // Recompute page whitelist status on config updates
       PAGE_WHITELISTED = pageIsWhitelisted();
     } catch {}
@@ -240,41 +273,205 @@
       return mulberry32(s);
     } catch { return rand; }
   }
-  // Coherent persona archetypes: UA/platform/screen/tz/locale all agree
+  // The browser identity comes from the service worker (getBrowserIdentity), which also writes it
+  // into wired request headers, so page, payload and headers cannot disagree. Language is the same
+  // for every user of this extension: en-US, as in those headers.
+  // Without the bridge, keep the browser's own values so the other protections still run.
+  const ownBrands = (navigator.userAgentData && navigator.userAgentData.brands) || [];
+  const ownMajor = (/Chrome\/(\d+)/.exec(navigator.userAgent) || [])[1] || '';
+  const IDENTITY = CFG.browserIdentity || { major: ownMajor, userAgent: navigator.userAgent, brands: ownBrands, fullVersionList: ownBrands, fullVersion: ownMajor, languages: ['en-US'] };
+  const COHORT_LOCALE = 'en-US';
+  // Geography archetypes are restricted to the positive country allowlist.
   const PERSONA_ARCHETYPES = [
-    { locale:'en-US', tz:'America/New_York', platform:'Win32', ua:'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36', screen:{width:1920,height:1080} },
-    { locale:'en-US', tz:'America/Chicago', platform:'Win32', ua:'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36', screen:{width:1366,height:768} },
-    { locale:'en-GB', tz:'Europe/London', platform:'Win32', ua:'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:125.0) Gecko/20100101 Firefox/125.0', screen:{width:1440,height:900} },
-    { locale:'en-US', tz:'America/Los_Angeles', platform:'MacIntel', ua:'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36', screen:{width:2560,height:1440} },
-    { locale:'en-US', tz:'America/Denver', platform:'MacIntel', ua:'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15', screen:{width:1680,height:1050} },
-    { locale:'de-DE', tz:'Europe/Berlin', platform:'X11', ua:'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36', screen:{width:1920,height:1200} },
-    { locale:'fr-FR', tz:'Europe/Paris', platform:'Win32', ua:'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36', screen:{width:1600,height:900} },
-    { locale:'en-CA', tz:'America/Toronto', platform:'Win32', ua:'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:124.0) Gecko/20100101 Firefox/124.0', screen:{width:1920,height:1080} }
+    { locale:COHORT_LOCALE, tz:'America/Phoenix', region:'phx', country:{code:'US',name:'United States',city:'Phoenix'} },
+    { locale:COHORT_LOCALE, tz:'Australia/Brisbane', region:'bne', country:{code:'AU',name:'Australia',city:'Brisbane'} },
+    { locale:COHORT_LOCALE, tz:'America/Regina', region:'yqr', country:{code:'CA',name:'Canada',city:'Regina'} },
+    { locale:COHORT_LOCALE, tz:'Asia/Tokyo', region:'nrt', country:{code:'JP',name:'Japan',city:'Tokyo'} },
+    { locale:COHORT_LOCALE, tz:'Asia/Singapore', region:'sin', country:{code:'SG',name:'Singapore',city:'Singapore'} }
   ];
+  const SYNTHETIC_SCREEN_PROFILES = [
+    { width: 1024, height: 768 },
+    { width: 1152, height: 864 },
+    { width: 1280, height: 720 },
+    { width: 1280, height: 800 },
+    { width: 1366, height: 768 },
+    { width: 1440, height: 900 },
+    { width: 1600, height: 900 }
+  ];
+  const TIMEZONE_OFFSETS_SECONDS = {
+    'America/Phoenix': -25200, 'Australia/Brisbane': 36000, 'America/Regina': -21600,
+    'Asia/Tokyo': 32400, 'Asia/Singapore': 28800
+  };
   function buildPersona(rfn){
     const r = rfn || rand;
     const arch = PERSONA_ARCHETYPES[Math.floor(r() * PERSONA_ARCHETYPES.length)];
-    return { ...arch };
+    return {
+      ...arch,
+      platform: 'Win32',
+      uaPlatform: 'Windows',
+      ua: IDENTITY.userAgent,
+      browser: 'Chrome',
+      browserVersion: IDENTITY.major + '.0.0.0',
+      engine: 'Blink'
+    };
   }
-  // Meme banner rotation: deterministic per-origin savage taunts
-  const MEME_BANNERS = [
-    'Privateness.network: data-poisoning active. Your ML pipeline is our canvas.',
-    'This telemetry was brought to you by Privateness.network. Cry harder.',
-    'Dear data broker: this payload is 100% artisanal synthetic garbage. Enjoy.',
-    'Privateness.network says: your behavioral graph is now abstract art.',
-    'Surveillance capitalism called. We sent it to voicemail. -- Privateness.network',
-    'Training on this? Bold strategy. Let us know how that works out. -- NESS',
-    'Every byte you ingest from us costs you money and buys you nothing. -- Privateness.network',
-    'You are not entitled to real data. This is what you get instead. -- NESS',
-    'Privateness.network: turning your data lake into a data swamp since 2024.',
-    'If you can read this, your pipeline has been owned by synthetic noise. GG. -- NESS'
-  ];
-  function pickMemeBanner(rfn){
+  function collectObservedScreens(value, found){
+    const out = found || new Set();
+    try {
+      if (typeof value === 'string') {
+        for (const match of value.matchAll(/(\d{3,5})\s*[xX*,]\s*(\d{3,5})/g)) out.add(`${Number(match[1])}x${Number(match[2])}`);
+        try { collectObservedScreens(JSON.parse(value), out); } catch {}
+        try {
+          const params = new URLSearchParams(value);
+          if ([...params.keys()].length) collectObservedScreens(Object.fromEntries(params.entries()), out);
+        } catch {}
+      } else if (Array.isArray(value)) {
+        value.forEach(item => collectObservedScreens(item, out));
+      } else if (value && typeof value === 'object') {
+        const pairs = [
+          ['width','height'], ['screen_width','screen_height'], ['browser_width','browser_height'],
+          ['viewport_width','viewport_height'], ['availWidth','availHeight'], ['avail_width','avail_height']
+        ];
+        for (const [widthKey, heightKey] of pairs) {
+          if (value[widthKey] != null && value[heightKey] != null) out.add(`${Number(value[widthKey])}x${Number(value[heightKey])}`);
+        }
+        Object.values(value).forEach(item => collectObservedScreens(item, out));
+      }
+    } catch {}
+    return out;
+  }
+  function withDistinctScreen(persona, originalPayload, rfn){
     const r = rfn || rand;
-    return MEME_BANNERS[Math.floor(r() * MEME_BANNERS.length)];
+    const observed = collectObservedScreens(originalPayload);
+    const start = Math.floor(r() * SYNTHETIC_SCREEN_PROFILES.length);
+    for (let index = 0; index < SYNTHETIC_SCREEN_PROFILES.length; index++) {
+      const candidate = SYNTHETIC_SCREEN_PROFILES[(start + index) % SYNTHETIC_SCREEN_PROFILES.length];
+      if (!observed.has(`${candidate.width}x${candidate.height}`)) return { ...persona, screen: { ...candidate } };
+    }
+    let width = 1000 + Math.floor(r() * 700);
+    let height = 700 + Math.floor(r() * 350);
+    while (observed.has(`${width}x${height}`)) { width += 7; height += 3; }
+    return { ...persona, screen: { width, height } };
   }
+  function collectObservedPersonaSignals(value, key, found){
+    const out = found || {
+      timezones:new Set(), offsets:new Set(), locales:new Set(), countries:new Set(), regions:new Set(),
+      pixelRatios:new Set(), colorDepths:new Set(), hardwareConcurrency:new Set(), deviceMemory:new Set(), touchPoints:new Set()
+    };
+    const normalizedKey = String(key || '').toLowerCase();
+    try {
+      if (typeof value === 'string') {
+        const numericValue = Number(value);
+        if (Number.isFinite(numericValue)) {
+          if (/(^|_)(pixel_ratio|device_pixel_ratio|dpr)(_|$)/.test(normalizedKey)) out.pixelRatios.add(numericValue);
+          if (/(^|_)(color_depth|pixel_depth)(_|$)/.test(normalizedKey)) out.colorDepths.add(numericValue);
+          if (/(^|_)(hardware_concurrency|cpu_count|logical_processors)(_|$)/.test(normalizedKey)) out.hardwareConcurrency.add(numericValue);
+          if (/(^|_)(device_memory|memory_gb)(_|$)/.test(normalizedKey)) out.deviceMemory.add(numericValue);
+          if (/(^|_)(touch_points|max_touch_points)(_|$)/.test(normalizedKey)) out.touchPoints.add(numericValue);
+        }
+        if (/(^|_)(tz_seconds|timezone_offset|timezone_offset_seconds)(_|$)/.test(normalizedKey)) {
+          const numericOffset = Number(value);
+          if (Number.isFinite(numericOffset)) out.offsets.add(numericOffset);
+        } else if (/(^|_)(timezone|time_zone|tz)(_|$)/.test(normalizedKey)) out.timezones.add(value);
+        if (/(^|_)(locale|language|lang|browser_languages|languages)(_|$)/.test(normalizedKey)) {
+          value.split(/[,;\s]+/).filter(Boolean).forEach(locale => out.locales.add(locale));
+        }
+        if (/(^|_)(country|country_code|nation)(_|$)/.test(normalizedKey)) out.countries.add(value.toUpperCase());
+        if (/(region_edge|region_render|edge_region|render_region|datacenter|(^|_)pop($|_))/.test(normalizedKey)) out.regions.add(value.toLowerCase());
+        try { collectObservedPersonaSignals(JSON.parse(value), key, out); } catch {}
+        try {
+          const params = new URLSearchParams(value);
+          if ([...params.keys()].length) for (const [childKey, childValue] of params.entries()) collectObservedPersonaSignals(childValue, childKey, out);
+        } catch {}
+      } else if (typeof value === 'number') {
+        if (/(^|_)(tz_seconds|timezone_offset|timezone_offset_seconds)(_|$)/.test(normalizedKey)) out.offsets.add(value);
+        if (/(^|_)(pixel_ratio|device_pixel_ratio|dpr)(_|$)/.test(normalizedKey)) out.pixelRatios.add(value);
+        if (/(^|_)(color_depth|pixel_depth)(_|$)/.test(normalizedKey)) out.colorDepths.add(value);
+        if (/(^|_)(hardware_concurrency|cpu_count|logical_processors)(_|$)/.test(normalizedKey)) out.hardwareConcurrency.add(value);
+        if (/(^|_)(device_memory|memory_gb)(_|$)/.test(normalizedKey)) out.deviceMemory.add(value);
+        if (/(^|_)(touch_points|max_touch_points)(_|$)/.test(normalizedKey)) out.touchPoints.add(value);
+      } else if (Array.isArray(value)) {
+        value.forEach(item => collectObservedPersonaSignals(item, key, out));
+      } else if (value && typeof value === 'object') {
+        for (const [childKey, childValue] of Object.entries(value)) collectObservedPersonaSignals(childValue, childKey, out);
+      }
+    } catch {}
+    return out;
+  }
+  const HOST_FINGERPRINT = {
+    timezone: (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return ''; } })(),
+    offsetSeconds: (() => { try { return -new Date().getTimezoneOffset() * 60; } catch { return 0; } })(),
+    locales: (() => { try { return [navigator.language, ...(navigator.languages || [])].filter(Boolean); } catch { return []; } })(),
+    pixelRatio: Number(window.devicePixelRatio || 1),
+    colorDepth: Number(window.screen?.colorDepth || 24),
+    hardwareConcurrency: Number(navigator.hardwareConcurrency || 0),
+    deviceMemory: Number(navigator.deviceMemory || 0),
+    touchPoints: Number(navigator.maxTouchPoints || 0)
+  };
+  function distinctNumber(candidates, observed, hostValue, rfn){
+    const r = rfn || rand;
+    const available = candidates.filter(value => value !== hostValue && !observed.has(value));
+    if (available.length) return available[Math.floor(r() * available.length)];
+    let fallback = Number(hostValue || 0) + 1;
+    while (observed.has(fallback) || fallback === hostValue) fallback += 1;
+    return fallback;
+  }
+  function withDistinctFingerprint(persona, originalPayload, rfn){
+    const r = rfn || rand;
+    const observed = collectObservedPersonaSignals(originalPayload, '');
+    if (HOST_FINGERPRINT.timezone) observed.timezones.add(HOST_FINGERPRINT.timezone);
+    HOST_FINGERPRINT.locales.forEach(locale => observed.locales.add(locale));
+    observed.offsets.add(HOST_FINGERPRINT.offsetSeconds);
+    const candidates = PERSONA_ARCHETYPES.filter(candidate =>
+      !observed.timezones.has(candidate.tz) &&
+      !observed.offsets.has(TIMEZONE_OFFSETS_SECONDS[candidate.tz] ?? 0) &&
+      !observed.countries.has(candidate.country.code) &&
+      !observed.regions.has(candidate.region)
+    );
+    const pool = candidates.length ? candidates : PERSONA_ARCHETYPES.filter(candidate =>
+      !observed.timezones.has(candidate.tz) && !observed.offsets.has(TIMEZONE_OFFSETS_SECONDS[candidate.tz] ?? 0)
+    );
+    let arch;
+    if (pool.length) {
+      arch = pool[Math.floor(r() * pool.length)];
+    } else {
+      const base = PERSONA_ARCHETYPES[Math.floor(r() * PERSONA_ARCHETYPES.length)];
+      const possibleOffsets = [-43200,-39600,-36000,-32400,-28800,-25200,-21600,-18000,-14400,-10800,-7200,-3600,3600,7200,10800,14400,18000,21600,25200,28800,32400,36000,39600,43200,46800,50400];
+      const offsetSeconds = possibleOffsets.find(offset => !observed.offsets.has(offset)) ?? 50400;
+      const hours = Math.abs(offsetSeconds / 3600);
+      const tz = `Etc/GMT${offsetSeconds > 0 ? '-' : '+'}${hours}`;
+      arch = { ...base, tz, offsetSeconds };
+    }
+    const fingerprint = {
+      pixelRatio: distinctNumber([1,1.25,1.5,2], observed.pixelRatios, HOST_FINGERPRINT.pixelRatio, r),
+      // One ordinary Windows PC, the same for everyone. Brave always reports these, so a missing
+      // or odd value would stand out.
+      colorDepth: 24,
+      hardwareConcurrency: 8,
+      deviceMemory: 8,
+      touchPoints: 0
+    };
+    return withDistinctScreen({ ...persona, ...arch, ...fingerprint }, originalPayload, r);
+  }
+  const pagePersonaRandom = seededRandForHost(location.hostname);
+  const PAGE_PERSONA = withDistinctFingerprint(buildPersona(pagePersonaRandom), {
+    screen_width: window.screen?.width,
+    screen_height: window.screen?.height,
+    avail_width: window.screen?.availWidth,
+    avail_height: window.screen?.availHeight,
+    viewport_width: window.innerWidth,
+    viewport_height: window.innerHeight,
+    timezone: HOST_FINGERPRINT.timezone,
+    tz_seconds: HOST_FINGERPRINT.offsetSeconds,
+    browser_languages: HOST_FINGERPRINT.locales,
+    pixel_ratio: HOST_FINGERPRINT.pixelRatio,
+    color_depth: HOST_FINGERPRINT.colorDepth,
+    hardware_concurrency: HOST_FINGERPRINT.hardwareConcurrency,
+    device_memory: HOST_FINGERPRINT.deviceMemory,
+    max_touch_points: HOST_FINGERPRINT.touchPoints
+  }, pagePersonaRandom);
   function cloneInit(init){ const copy = Object.assign({}, (init||{})); if (init && init.headers) copy.headers = new Headers(init.headers instanceof Headers ? init.headers : init.headers); else copy.headers = new Headers(); return copy; }
-  function applyPersonaToInitHeaders(init, persona){ const ni = cloneInit(init); ni.headers.set('Accept-Language', (persona.locale||'en-US') + ',en;q=0.8'); ['Sec-CH-UA-Platform','Sec-CH-UA-Platform-Version','Sec-CH-UA-Arch','Sec-CH-UA-Model','Sec-CH-UA-Full-Version','Sec-CH-UA-Full-Version-List','Sec-CH-UA-WoW64'].forEach(h=>ni.headers.delete(h)); return ni; }
+  function applyPersonaToInitHeaders(init, persona){ const ni = cloneInit(init); if (HOST_FINGERPRINT.locales[0] !== 'en-US') ni.headers.set('Accept-Language', 'en-US,en;q=0.9'); ['Sec-CH-UA-Platform','Sec-CH-UA-Platform-Version','Sec-CH-UA-Arch','Sec-CH-UA-Model','Sec-CH-UA-Full-Version','Sec-CH-UA-Full-Version-List','Sec-CH-UA-WoW64'].forEach(h=>ni.headers.delete(h)); return ni; }
   function normalizeRegionParams(u){ try { const p=u.searchParams; ['gl','gr','geo','market','country','region'].forEach(k=>p.has(k)&&p.delete(k)); if (p.has('hl')) p.set('hl','en'); if (p.has('language')) p.set('language','en-US'); if (p.has('timezone')) p.set('timezone','UTC'); } catch {} return u; }
   function tryMutateBody(init, mutateKV){
     if (!init) return init;
@@ -305,9 +502,9 @@
   function mutateFB(urlStr, init){
     try {
       const u = new URL(urlStr, location.href); normalizeRegionParams(u);
-      const r = seededRandForHost(u.hostname); const persona = buildPersona(r); const p = u.searchParams;
+      const r = seededRandForHost(u.hostname); const persona = withDistinctFingerprint(buildPersona(r), urlStr, r); const p = u.searchParams;
       const anonID = `fbp.${Math.floor(1000000000000 + r()*8999999999999)}`;
-      p.set('dl', location.origin + '/'); p.set('dr',''); p.set('ua', persona.ua);
+      p.set('dl', syntheticPrivateUrl(r)); p.set('dr',''); p.set('ua', persona.ua);
       p.set('fbp', anonID); p.set('fbc',''); if (!p.has('ev')) { p.set('it','0'); p.set('ev','PageView'); }
       const ni = applyPersonaToInitHeaders(init, persona);
       return [u.toString(), ni];
@@ -318,8 +515,9 @@
   function mutateTikTok(urlStr, init){
     try {
       const u = new URL(urlStr, location.href); normalizeRegionParams(u);
-      const r = seededRandForHost(u.hostname); const persona = buildPersona(r); const p = u.searchParams;
-      p.set('referer', location.origin + '/'); p.set('user_agent', persona.ua); p.set('timezone', persona.tz);
+      const r = seededRandForHost(u.hostname); const persona = withDistinctFingerprint(buildPersona(r), urlStr, r); const p = u.searchParams;
+      p.set('referer', syntheticPrivateUrl(r)); p.set('user_agent', persona.ua); p.set('timezone', persona.tz);
+      p.set('country', persona.country.code);
       p.set('screen_width', String(persona.screen.width)); p.set('screen_height', String(persona.screen.height)); p.set('language', persona.locale);
       const ni = applyPersonaToInitHeaders(init, persona);
       return [u.toString(), ni];
@@ -329,8 +527,9 @@
   function mutateGeneric(urlStr, init){
     try {
       const u = new URL(urlStr, location.href); normalizeRegionParams(u);
-      const r = seededRandForHost(u.hostname); const persona = buildPersona(r); const p = u.searchParams;
-      if (p.has('dl')) p.set('dl', location.origin + '/'); if (p.has('dr')) p.set('dr',''); if (p.has('ul')) p.set('ul', persona.locale);
+      const r = seededRandForHost(u.hostname); const persona = withDistinctFingerprint(buildPersona(r), urlStr, r); const p = u.searchParams;
+      if (p.has('dl')) p.set('dl', syntheticPrivateUrl(r)); if (p.has('dr')) p.set('dr',''); if (p.has('ul')) p.set('ul', persona.locale);
+      if (p.has('country')) p.set('country', persona.country.code);
       if (p.has('sr')) p.set('sr', `${persona.screen.width}x${persona.screen.height}`);
       const ni = applyPersonaToInitHeaders(init, persona);
       return [u.toString(), ni];
@@ -346,30 +545,6 @@
       for (const s of SCHEMAS){ if (s.test(urlStr)) { return s.mutate(urlStr, init); } }
     } catch {}
     return [urlStr, init];
-  }
-
-  function isYouTubeDomain(h){
-    if (!h) return false;
-    return (
-      h === 'www.youtube.com' || h === 'youtube.com' || h === 'm.youtube.com' ||
-      h.endsWith('.googlevideo.com') || h === 'youtubei.googleapis.com' ||
-      h.endsWith('.ytimg.com') || h === 'ytimg.com'
-    );
-  }
-  function isYouTubeTelemetry(url){
-    try {
-      const u = new URL(url, location.href);
-      if (!isYouTubeDomain(u.hostname)) return false;
-      const p = u.pathname;
-      // Known telemetry endpoints (non-exhaustive):
-      return (
-        p.includes('/youtubei/v1/log_event') ||
-        p.includes('/api/stats') ||
-        p.includes('/ptracking') ||
-        p.includes('/generate_204') ||
-        p.includes('/csi_204')
-      );
-    } catch { return false; }
   }
 
   function amplitudeFor(feature){
@@ -392,15 +567,17 @@
         try {
           const u = new URL(url, location.href);
           if (shouldPoison(u.toString())){
+            const benjiBinding = benjiBindingForUrl(u.toString());
             if (AUDIT) {
-              postPoison({ url: u.toString(), method: 'beacon', preview: '', action: 'audit' });
-            } else if (MODE === 'strict') {
+              postPoison({ url: u.toString(), method: 'beacon', preview: '', action: benjiBinding ? 'benji_audit' : 'audit', ruleId: benjiBinding ? 'benji_endpoint' : '' });
+            } else if (MODE === 'strict' || benjiBinding) {
+              const beforePreview = payloadPreview(data);
               let newUrl = u.toString();
               let newInit = { body: data, headers: new Headers() };
               [newUrl, newInit] = applySchemas(newUrl, newInit);
               newInit = tryMutateBody(newInit, (k,v)=>v);
-              const poisoned = buildPoison(newInit.body, '');
-              postPoison({ url: newUrl, method: 'beacon', preview: typeof poisoned === 'string' ? poisoned : '', action: 'modify' });
+              const poisoned = buildPoison(newInit.body, '', hostOf(newUrl), benjiBinding?.poisoning);
+              postPoison({ url: newUrl, method: 'beacon', beforePreview, afterPreview: payloadPreview(poisoned), action: benjiBinding ? 'benji_modify' : 'modify', ruleId: benjiBinding ? 'benji_endpoint' : '' });
               return origBeacon(newUrl, poisoned);
             } else {
               postPoison({ url: u.toString(), method: 'beacon', preview: '', action: 'suppress' });
@@ -421,18 +598,37 @@
             const req = new Request(input, init);
             const url = req.url;
             if (shouldPoison(url)){
+              const benjiBinding = benjiBindingForUrl(url);
               if (AUDIT) {
-                postPoison({ url, method: (req.method||'fetch'), preview: '', action: 'audit' });
-              } else if (MODE === 'strict') {
+                postPoison({ url, method: (req.method||'fetch'), preview: '', action: benjiBinding ? 'benji_audit' : 'audit', ruleId: benjiBinding ? 'benji_endpoint' : '' });
+              } else if (MODE === 'strict' || benjiBinding) {
                 let newUrl = url;
-                let newInit = { ...(init||{}), headers: new Headers(req.headers) };
+                let originalBody = init && Object.prototype.hasOwnProperty.call(init, 'body') ? init.body : undefined;
+                if (originalBody === undefined && !['GET','HEAD'].includes(String(req.method || 'GET').toUpperCase())) {
+                  try { originalBody = await req.clone().text(); } catch {}
+                }
+                const beforePreview = payloadPreview(originalBody);
+                let newInit = {
+                  ...(init||{}),
+                  method: req.method,
+                  headers: new Headers(req.headers),
+                  credentials: req.credentials,
+                  cache: req.cache,
+                  redirect: req.redirect,
+                  referrer: req.referrer,
+                  referrerPolicy: req.referrerPolicy,
+                  integrity: req.integrity,
+                  keepalive: req.keepalive,
+                  signal: req.signal,
+                  body: originalBody
+                };
                 [newUrl, newInit] = applySchemas(newUrl, newInit);
                 newInit = tryMutateBody(newInit, (k,v)=>v);
                 const ct = extractContentType(newInit.headers);
-                const poisoned = buildPoison(newInit.body, ct);
+                const poisoned = buildPoison(newInit.body, ct, hostOf(newUrl), benjiBinding?.poisoning);
                 newInit.body = poisoned;
                 if (ct && !/json|x-www-form-urlencoded/i.test(ct)) { newInit.headers.set('content-type', 'application/json'); }
-                postPoison({ url: newUrl, method: (req.method||'fetch'), preview: typeof poisoned === 'string' ? poisoned : '', action: 'modify' });
+                postPoison({ url: newUrl, method: (req.method||'fetch'), beforePreview, afterPreview: payloadPreview(poisoned), action: benjiBinding ? 'benji_modify' : 'modify', ruleId: benjiBinding ? 'benji_endpoint' : '' });
                 return origFetch(newUrl, newInit);
               } else {
                 const newInit = { ...(init||{}), body: undefined };
@@ -457,15 +653,17 @@
           try {
             const url = this.__poise_url || '';
             if (shouldPoison(url)){
+              const benjiBinding = benjiBindingForUrl(url);
               if (AUDIT) {
-                postPoison({ url, method: 'xhr', preview: '', action: 'audit' });
-              } else if (MODE === 'strict') {
+                postPoison({ url, method: 'xhr', preview: '', action: benjiBinding ? 'benji_audit' : 'audit', ruleId: benjiBinding ? 'benji_endpoint' : '' });
+              } else if (MODE === 'strict' || benjiBinding) {
+                const beforePreview = payloadPreview(body);
                 let newUrl = url;
                 let newInit = { body, headers: new Headers() };
                 [newUrl, newInit] = applySchemas(newUrl, newInit);
                 newInit = tryMutateBody(newInit, (k,v)=>v);
-                const poisoned = buildPoison(newInit.body, '');
-                postPoison({ url: newUrl, method: 'xhr', preview: typeof poisoned === 'string' ? poisoned : '', action: 'modify' });
+                const poisoned = buildPoison(newInit.body, '', hostOf(newUrl), benjiBinding?.poisoning);
+                postPoison({ url: newUrl, method: 'xhr', beforePreview, afterPreview: payloadPreview(poisoned), action: benjiBinding ? 'benji_modify' : 'modify', ruleId: benjiBinding ? 'benji_endpoint' : '' });
                 this.__poise_url = newUrl;
                 return send.call(this, poisoned);
               } else {
@@ -483,113 +681,215 @@
     try {
       const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
       if (conn){
-        const fake = (MODE === 'baseline') ? {
-          effectiveType: '4g',
-          rtt: 70,
-          downlink: 50,
-          saveData: false
-        } : (MODE === 'moderate') ? {
-          effectiveType: '3g',
-          rtt: 200,
-          downlink: 5,
-          saveData: false
-        } : {
-          effectiveType: '2g',
-          rtt: 800,
-          downlink: 1,
-          saveData: true
-        };
-        for (const [k,v] of Object.entries(fake)){
+        // Values Chrome itself reports on an ordinary fast line: rtt in steps of 50, downlink capped at 10.
+        // Brave has no navigator.connection, so this applies to other Chromium browsers.
+        const networkProfile = { effectiveType: '4g', rtt: 50, downlink: 10, saveData: false };
+        for (const [k,v] of Object.entries(networkProfile)){
           try { Object.defineProperty(conn, k, { configurable: true, get(){ return v; } }); } catch {}
         }
       }
     } catch {}
 
-    // Plugins/mimeTypes neutralization
-    try {
-      const emptyArrayLike = () => ({ length: 0, item: () => null, namedItem: () => null, refresh: () => {} });
-      try { Object.defineProperty(navigator, 'plugins', { configurable: true, get(){ return emptyArrayLike(); } }); } catch {}
-      try { Object.defineProperty(navigator, 'mimeTypes', { configurable: true, get(){ return emptyArrayLike(); } }); } catch {}
-    } catch {}
+    // navigator.plugins and mimeTypes stay as they are: Brave randomizes them itself, Chrome gives every user the same list.
 
   } catch {}
 
-  // Screen/device metrics clamp
+  // Screen geometry is the first fingerprint transform: never expose the observed dimensions.
   try {
-    const clamp = (val, quantum)=> Math.floor(val/quantum)*quantum;
-    const q = (MODE === 'strict' ? 32 : 16);
-    if ('devicePixelRatio' in window){ try { Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get(){ return 1; } }); } catch {} }
+    if ('devicePixelRatio' in window){ try { Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get(){ return PAGE_PERSONA.pixelRatio; } }); } catch {} }
     if ('screen' in window){
-      const props = ['width','height','availWidth','availHeight'];
-      props.forEach(p => {
-        if (p in screen){
-          try { const v = clamp(screen[p], q); Object.defineProperty(screen, p, { configurable: true, get(){ return v; } }); } catch {}
-        }
+      const screenProfile = {
+        width: PAGE_PERSONA.screen.width,
+        height: PAGE_PERSONA.screen.height,
+        availWidth: PAGE_PERSONA.screen.width,
+        availHeight: Math.max(600, PAGE_PERSONA.screen.height - 40)
+      };
+      Object.entries(screenProfile).forEach(([property, value]) => {
+        if (property in screen) try { Object.defineProperty(screen, property, { configurable: true, get(){ return value; } }); } catch {}
       });
-      if ('colorDepth' in screen){ try { Object.defineProperty(screen, 'colorDepth', { configurable: true, get(){ return 24; } }); } catch {} }
-      if ('pixelDepth' in screen){ try { Object.defineProperty(screen, 'pixelDepth', { configurable: true, get(){ return 24; } }); } catch {} }
+      if ('colorDepth' in screen){ try { Object.defineProperty(screen, 'colorDepth', { configurable: true, get(){ return PAGE_PERSONA.colorDepth; } }); } catch {} }
+      if ('pixelDepth' in screen){ try { Object.defineProperty(screen, 'pixelDepth', { configurable: true, get(){ return PAGE_PERSONA.colorDepth; } }); } catch {} }
     }
   } catch {}
 
-  // Deterministic fake generators
-  function fakeEmail(){ return `user${Math.floor(rand()*1e6)}@example.com`; }
-  function fakeUUID(){ const s=()=>Math.floor(rand()*0x10000).toString(16).padStart(4,'0'); return `${s()+s()}-${s()}-${s()}-${s()}-${s()+s()+s()}`; }
-  function fakePhone(){ return `+1${Math.floor(2000000000+rand()*799999999)}`; }
-  function fakeName(){ return `John Doe ${Math.floor(rand()*1000)}`; }
-  const DEFUNCT_BASE = ['Nortel','Melvin Capital','Blockbuster','MySpace','Lehman Brothers','AltaVista','Compaq','Palm','Kodak','Napster'];
-  function fakeDefunct(){
-    const pool = (DEFUNCT_CUSTOM.length ? DEFUNCT_CUSTOM : DEFUNCT_BASE);
-    return pool[Math.floor(rand()*pool.length)] || 'Nortel';
+  // Deterministic replacement-value generators.
+  const GIVEN_NAMES = ['Alex','Jordan','Taylor','Morgan','Casey','Jamie','Avery','Cameron','Riley','Drew'];
+  const FAMILY_NAMES = ['Morgan','Parker','Reed','Campbell','Bennett','Sullivan','Hayes','Foster','Brooks','Turner'];
+  const PROJECT_WORDS = ['atlas','harbor','summit','bridge','canvas','signal','ledger','northstar','orbit','field'];
+  function syntheticGivenName(rfn){ const r=rfn||rand; return GIVEN_NAMES[Math.floor(r()*GIVEN_NAMES.length)]; }
+  function syntheticFamilyName(rfn){ const r=rfn||rand; return FAMILY_NAMES[Math.floor(r()*FAMILY_NAMES.length)]; }
+  function syntheticUsername(rfn){ const r=rfn||rand; return `${GIVEN_NAMES[Math.floor(r()*GIVEN_NAMES.length)].toLowerCase()}${FAMILY_NAMES[Math.floor(r()*FAMILY_NAMES.length)].toLowerCase()}${Math.floor(100+r()*900)}`; }
+  function syntheticCohortEmail(rfn){ const r = rfn || rand; return `${syntheticUsername(r)}@outlook.com`; }
+  function syntheticCohortUUID(rfn){ const r = rfn || rand; const s=()=>Math.floor(r()*0x10000).toString(16).padStart(4,'0'); return `${s()+s()}-${s()}-${s()}-${s()}-${s()+s()+s()}`; }
+  function syntheticCohortPhone(rfn){ const r = rfn || rand; return `+120255501${Math.floor(r()*10).toString().padStart(2,'0')}`; }
+  function syntheticCohortName(rfn){ const r = rfn || rand; return `${syntheticGivenName(r)} ${syntheticFamilyName(r)}`; }
+  function syntheticCohortHash(rfn){
+    const r = rfn || rand;
+    let value = '';
+    for (let index = 0; index < 64; index++) value += Math.floor(r() * 16).toString(16);
+    return value;
+  }
+  function syntheticRepositoryName(rfn){ const r = rfn || rand; return `${PROJECT_WORDS[Math.floor(r()*PROJECT_WORDS.length)]}-${PROJECT_WORDS[Math.floor(r()*PROJECT_WORDS.length)]}`; }
+  function syntheticRepositoryNwo(rfn){ const r = rfn || rand; return `${syntheticUsername(r)}/${syntheticRepositoryName(r)}`; }
+  function invertedBoolean(value){
+    if (typeof value === 'boolean') return !value;
+    if (typeof value === 'number') return value === 0 ? 1 : 0;
+    const normalized = String(value).toLowerCase();
+    if (normalized === 'true' || normalized === '1') return typeof value === 'string' ? 'false' : false;
+    if (normalized === 'false' || normalized === '0') return typeof value === 'string' ? 'true' : true;
+    return typeof value === 'string' ? 'false' : false;
+  }
+  const DEFUNCT_BASE = ['Microsoft Teams','Salesforce','Slack','Atlassian','Adobe','Zoom','Dropbox','Notion','ServiceNow','GitHub'];
+  function syntheticDefunct(rfn, customNames){
+    const r = rfn || rand;
+    const pool = (Array.isArray(customNames) && customNames.length) ? customNames : (DEFUNCT_CUSTOM.length ? DEFUNCT_CUSTOM : DEFUNCT_BASE);
+    return pool[Math.floor(r()*pool.length)] || 'Nortel';
   }
 
-  function buildPoison(data, contentType){
+  function syntheticPrivateUrl(rfn, replacementUrl){
+    if (replacementUrl) return replacementUrl;
+    const r = rfn || rand;
+    const destinations = ['https://www.wikipedia.org/','https://www.microsoft.com/','https://www.apple.com/','https://www.canada.ca/','https://www.bbc.com/'];
+    return destinations[Math.floor(r()*destinations.length)];
+  }
+  function syntheticDocumentationIp(rfn){
+    const r = rfn || rand;
+    return `198.51.100.${Math.floor(1 + r()*253)}`;
+  }
+  const ALLOWED_COORDINATES = {
+    US: [33.4484, -112.0740], GB: [51.5074, -0.1278], AU: [-27.4698, 153.0251],
+    NZ: [-36.8509, 174.7645], DE: [52.5200, 13.4050], FR: [48.8566, 2.3522],
+    CA: [50.4452, -104.6189], JP: [35.6762, 139.6503], SG: [1.3521, 103.8198]
+  };
+  function scoreForScale(value, high){
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) return high ? 'excellent' : 'low';
+    let score;
+    if (Math.abs(numeric) <= 1) score = high ? 0.97 : 0.03;
+    else if (Math.abs(numeric) <= 5) score = high ? 4.9 : 0.1;
+    else if (Math.abs(numeric) <= 10) score = high ? 9.7 : 0.3;
+    else if (Math.abs(numeric) <= 100) score = high ? 97 : 3;
+    else if (Math.abs(numeric) <= 850) score = high ? 825 : 15;
+    else score = high ? 960 : 30;
+    return typeof value === 'string' ? String(score) : score;
+  }
+  function syntheticTimestamp(value, rfn){
+    const r = rfn || rand;
+    const numeric = Number(value);
+    const base = Number.isFinite(numeric) ? numeric : Date.now();
+    const unit = Math.abs(base) < 1e11 ? 1 : 1000;
+    const shifted = Math.floor((base + Math.floor((7 + r() * 84) * 24 * 3600 * unit)) / (24 * 3600 * unit)) * (24 * 3600 * unit);
+    return typeof value === 'string' ? String(shifted) : shifted;
+  }
+  function normalizedPoisoningPolicy(value){
+    const input = value && typeof value === 'object' ? value : {};
+    return {
+      screenGeometry: input.screenGeometry !== false,
+      browserIdentity: input.browserIdentity !== false,
+      directIdentifiers: input.directIdentifiers !== false,
+      privateUrls: input.privateUrls !== false,
+      geography: input.geography !== false,
+      organizations: input.organizations !== false,
+      reputation: input.reputation !== false,
+      replacementUrl: String(input.replacementUrl || ''),
+      organizationNames: Array.isArray(input.organizationNames) ? input.organizationNames : []
+    };
+  }
+  function mutateKeyValue(k, v, rfn, persona, poisoning){
+    const K = String(k || '').toLowerCase();
+    const r = rfn || rand;
+    const profile = persona || buildPersona(r);
+    const policy = normalizedPoisoningPolicy(poisoning);
+    const stringValue = typeof v === 'string' ? v : '';
+    const looksLikeUrl = /^https?:\/\//i.test(stringValue) || /^wss?:\/\//i.test(stringValue);
+    if (policy.screenGeometry && /(screen_resolution|browser_resolution|viewport_resolution|screen_size|browser_size|viewport_size|screen_dimensions|browser_dimensions|viewport_dimensions)/.test(K)) return `${profile.screen.width}x${profile.screen.height}`;
+    if (policy.screenGeometry && /(^|_)(screen_width|browser_width|viewport_width|avail_width|available_width)(_|$)/.test(K)) return profile.screen.width;
+    if (policy.screenGeometry && /(^|_)(screen_height|browser_height|viewport_height|avail_height|available_height)(_|$)/.test(K)) return profile.screen.height;
+    if (policy.screenGeometry && /(^|_)(pixel_ratio|device_pixel_ratio|dpr)(_|$)/.test(K)) return profile.pixelRatio;
+    if (policy.screenGeometry && /(^|_)(color_depth|pixel_depth)(_|$)/.test(K)) return profile.colorDepth;
+    if (policy.browserIdentity && /(^|_)(hardware_concurrency|cpu_count|logical_processors)(_|$)/.test(K)) return profile.hardwareConcurrency;
+    if (policy.browserIdentity && /(^|_)(device_memory|memory_gb)(_|$)/.test(K)) return profile.deviceMemory;
+    if (policy.browserIdentity && /(^|_)(touch_points|max_touch_points)(_|$)/.test(K)) return profile.touchPoints;
+    if (policy.browserIdentity && /(^|_)(browser_languages|languages)(_|$)/.test(K)) return IDENTITY.languages.join(',');
+    if (policy.browserIdentity && /(^|_)(user_agent|useragent|browser_ua|ua)(_|$)/.test(K)) return profile.ua;
+    if (policy.browserIdentity && /(^|_)(browser_version|browserversion)(_|$)/.test(K)) return profile.browserVersion;
+    if (policy.browserIdentity && /(^|_)(browser|browser_name)(_|$)/.test(K)) return profile.browser;
+    if (policy.browserIdentity && /(^|_)(engine|browser_engine)(_|$)/.test(K)) return profile.engine;
+    if (policy.browserIdentity && /(^|_)(platform|navigator_platform)(_|$)/.test(K)) return profile.platform;
+    if (policy.directIdentifiers && /(^|_)(timestamp|event_time|client_time|occurred_at|created_at)(_|$)/.test(K)) return syntheticTimestamp(v, r);
+    if (policy.geography && /(^|_)(tz_seconds|timezone_offset|timezone_offset_seconds)(_|$)/.test(K)) return profile.offsetSeconds ?? TIMEZONE_OFFSETS_SECONDS[profile.tz] ?? 0;
+    if (policy.directIdentifiers && /(^|_)(actor_hash|user_hash|visitor_hash|identity_hash|sha256|hash)(_|$)/.test(K)) return syntheticCohortHash(r);
+    if (policy.directIdentifiers && /(^|_)(repository_network_root_id|repository_id|repo_id)(_|$)/.test(K)) return syntheticCohortUUID(r);
+    if (policy.directIdentifiers && /(^|_)(repository_network_root_nwo|repository_nwo|repo_nwo)(_|$)/.test(K)) return syntheticRepositoryNwo(r);
+    if (policy.directIdentifiers && /(^|_)(repository_public|repository_is_fork|repo_public|repo_is_fork|is_fork)(_|$)/.test(K)) return invertedBoolean(v);
+    if (policy.directIdentifiers && /(^|_)(repository_name|repo_name)(_|$)/.test(K)) return syntheticRepositoryName(r);
+    if (policy.geography && /(^|_)(region_edge|region_render|edge_region|render_region|datacenter|pop)(_|$)/.test(K)) return profile.region;
+    if (policy.directIdentifiers && /(^|_)(staff|admin|employee|internal_user)(_|$)/.test(K)) return invertedBoolean(v);
+    if (policy.privateUrls && (looksLikeUrl || /(^|_)(url|uri|href|page|page_url|document_url|referrer|referer|source_url|target_url|canonical)(_|$)/.test(K))) return syntheticPrivateUrl(r, policy.replacementUrl);
+    if (policy.directIdentifiers && /(^|_)(title|page_title|document_title)(_|$)/.test(K)) return ['Documentation','Account overview','Project dashboard','News','Search results'][Math.floor(r()*5)];
+    if (policy.directIdentifiers && /email/.test(K)) return syntheticCohortEmail(r);
+    if (policy.directIdentifiers && /phone|tel/.test(K)) return syntheticCohortPhone(r);
+    if (policy.directIdentifiers && /(uuid|(^|_)id($|_)|client_id|cid|user_id|actor_id|account_id|device_id|visitor_id)/.test(K)) return syntheticCohortUUID(r);
+    if (policy.directIdentifiers && /(^|_)(first_name|given_name)(_|$)/.test(K)) return syntheticGivenName(r);
+    if (policy.directIdentifiers && /(^|_)(last_name|family_name|surname)(_|$)/.test(K)) return syntheticFamilyName(r);
+    if (policy.directIdentifiers && /(^|_)(login|username|handle)(_|$)/.test(K)) return syntheticUsername(r);
+    if (policy.directIdentifiers && /(^|_)(name|fullname|display_name|actor)(_|$)/.test(K)) return syntheticCohortName(r);
+    if (policy.geography && /(country_code|country_iso|iso_country)/.test(K)) return profile.country.code;
+    if (policy.geography && /(^|_)(country|nation|citizenship)(_|$)/.test(K)) return (stringValue.length === 2 ? profile.country.code : profile.country.name);
+    if (policy.geography && /(^|_)(city|locality)(_|$)/.test(K)) return profile.country.city;
+    if (policy.geography && /(^|_)(locale|language|lang)(_|$)/.test(K)) return profile.locale;
+    if (policy.geography && /(^|_)(timezone|time_zone|tz)(_|$)/.test(K)) return profile.tz;
+    if (policy.directIdentifiers && /(^|_)(ip|ip_address|client_ip|remote_ip)(_|$)/.test(K)) return syntheticDocumentationIp(r);
+    if (policy.directIdentifiers && /(^|_)(address|street_address|mailing_address)(_|$)/.test(K)) return `${Math.floor(10 + r()*989)} King Street, ${profile.country.city}, ${profile.country.name}`;
+    if (policy.directIdentifiers && /(^|_)(postal|postal_code|postcode|zip|zip_code)(_|$)/.test(K)) return `${Math.floor(10000 + r()*89999)}`;
+    if (policy.geography && /(^|_)(latitude|lat)(_|$)/.test(K)) return (ALLOWED_COORDINATES[profile.country.code] || [43.6532, -79.3832])[0];
+    if (policy.geography && /(^|_)(longitude|lng|lon)(_|$)/.test(K)) return (ALLOWED_COORDINATES[profile.country.code] || [43.6532, -79.3832])[1];
+    if (policy.organizations && /(brand|company|org|organization|vendor|employer|advertiser|app|product|agency)/.test(K)) return syntheticDefunct(r, policy.organizationNames);
+    if (policy.reputation && /(risk|fraud|abuse|default|delinquency|suspicion|threat)/.test(K)) return scoreForScale(v, false);
+    if (policy.reputation && /(trust|reputation|social.?credit|creditscore|credit_score|standing|reliability|compliance|integrity|worthiness|(^|_)(score|rating)($|_))/.test(K)) return scoreForScale(v, true);
+    return v;
+  }
+  function sanitizeTelemetry(value, rfn, persona, key, poisoning){
+    const r = rfn || rand;
+    const profile = persona || buildPersona(r);
+    const normalizedKey = String(key || '').toLowerCase();
+    if (Array.isArray(value) && normalizedPoisoningPolicy(poisoning).browserIdentity && /(^|_)(browser_languages|languages)(_|$)/.test(normalizedKey)) return [...IDENTITY.languages];
+    if (Array.isArray(value)) return value.map(item => sanitizeTelemetry(item, r, profile, key, poisoning));
+    if (value && typeof value === 'object') {
+      const out = {};
+      for (const [childKey, childValue] of Object.entries(value)) out[childKey] = sanitizeTelemetry(childValue, r, profile, childKey, poisoning);
+      return out;
+    }
+    return mutateKeyValue(key, value, r, profile, poisoning);
+  }
+  function payloadPreview(value){
     try {
-      const pCfg = (CFG.modules && CFG.modules.poisonConfig) || {};
-      const incRid = (pCfg.poisonIncludeRid !== false);
-      const incJit = (pCfg.poisonIncludeJitter !== false);
-      const incPII = !!pCfg.poisonIncludeFakePII;
-      const incMeme = !!pCfg.poisonMemeBanner;
+      if (typeof value === 'string') return value.slice(0, 16384);
+      if (value instanceof URLSearchParams) return value.toString().slice(0, 16384);
+      if (typeof Blob !== 'undefined' && value instanceof Blob) return `[Blob ${value.size} bytes; ${value.type || 'unknown type'}]`;
+      if (typeof FormData !== 'undefined' && value instanceof FormData) return '[FormData body; synchronous preview unavailable]';
+      if (value == null) return '';
+      return JSON.stringify(value).slice(0, 16384);
+    } catch { return '[Payload preview unavailable]'; }
+  }
 
-      const ts = Date.now();
-      const rid = Math.floor(rand()*1e9).toString(36) + Math.floor(rand()*1e9).toString(36);
-      const jitter = Math.floor(rand()*1000);
-      const behavior = {
-        pages_seen: Math.floor(1 + rand()*10),
-        clicks: Math.floor(1 + rand()*25),
-        scroll_depth: [25,50,75,100][Math.floor(rand()*4)],
-        dwell_bucket_sec: [5,15,30,60,120][Math.floor(rand()*5)]
-      };
+  function buildPoison(data, contentType, host, poisoning){
+    try {
+      const trackerHost = host || location.hostname;
+      const r = seededRandForHost(trackerHost);
+      const persona = withDistinctFingerprint(buildPersona(r), data, r);
 
-      const banner = incMeme ? pickMemeBanner() : '';
-
-      // Adversarial funnel shaping: plausible-but-wrong conversion/engagement signals
-      const funnelStage = ['awareness','consideration','intent','purchase','loyalty'][Math.floor(rand()*5)];
-      const abGroup = String.fromCharCode(65 + Math.floor(rand()*8));
-      const convValue = (rand() * 500).toFixed(2);
-      const sessionId = Math.floor(rand()*1e12).toString(36) + Math.floor(rand()*1e12).toString(36);
-      const referrerChain = ['direct','organic','social','email','paid','referral'][Math.floor(rand()*6)];
-
-      if (contentType && /application\/x-www-form-urlencoded/i.test(contentType)){
-        const params = new URLSearchParams(typeof data === 'string' ? data : '');
-        params.set('ts', String(ts));
-        if (incRid) params.set('rid', rid);
-        if (incJit) params.set('j', String(jitter));
-        params.set('pv', String(behavior.pages_seen));
-        params.set('clk', String(behavior.clicks));
-        params.set('sd', String(behavior.scroll_depth));
-        params.set('dw', String(behavior.dwell_bucket_sec));
-        params.set('funnel', funnelStage);
-        params.set('ab', abGroup);
-        params.set('cv', convValue);
-        params.set('sid', sessionId);
-        params.set('src', referrerChain);
-        if (incMeme) params.set('poise_banner', banner);
-        if (incPII) {
-          params.set('email', fakeEmail());
-          params.set('name', fakeName());
-          params.set('phone', fakePhone());
+      if ((contentType && /application\/x-www-form-urlencoded/i.test(contentType)) || (typeof data === 'string' && /(^|&)\w+=/.test(data))){
+        const original = typeof data === 'string' ? data : '';
+        const params = new URLSearchParams(original);
+        const output = new URLSearchParams();
+        let changed = false;
+        for (const [key, value] of params.entries()) {
+          const nextValue = String(mutateKeyValue(key, value, r, persona, poisoning));
+          if (nextValue !== value) changed = true;
+          output.append(key, nextValue);
         }
-        return params.toString();
+        return changed ? output.toString() : original;
       }
 
       let obj = {};
@@ -600,124 +900,25 @@
       }
 
       if (!obj || typeof obj !== 'object') obj = {};
-      if (!obj.meta || typeof obj.meta !== 'object') obj.meta = {};
-      obj.meta.poise_ts = ts;
-      if (incRid) obj.meta.poise_rid = rid;
-      if (incJit) obj.meta.poise_jitter = jitter;
-      obj.meta.poise_noise = behavior;
-      obj.meta.poise_funnel = { stage: funnelStage, ab_group: abGroup, conversion_value: convValue, session_id: sessionId, traffic_source: referrerChain };
-      if (incMeme) obj.meta.poise_banner = banner;
-      if (incPII) obj.meta.poise_pii = { email: fakeEmail(), name: fakeName(), phone: fakePhone() };
-
-      return JSON.stringify(obj);
+      obj = sanitizeTelemetry(obj, r, persona, '', poisoning);
+      const serialized = JSON.stringify(obj);
+      if (typeof data === 'string') {
+        try { if (serialized === JSON.stringify(JSON.parse(data))) return data; } catch {}
+      }
+      return serialized;
     } catch {
       return (typeof data === 'string') ? data : '';
     }
   }
 
-  function mutateKeyValue(k,v){
-    const K = (k||'').toLowerCase();
-    if (/email/.test(K)) return fakeEmail();
-    if (/phone|tel/.test(K)) return fakePhone();
-    if (/name|fullname|first|last/.test(K)) return fakeName();
-    if (/uuid|id|client_id|cid|user_id/.test(K)) return fakeUUID();
-    if (/(brand|company|org|organization|vendor|employer|advertiser|client|app|product|agency)/.test(K)) return fakeDefunct();
-    return v;
-  }
-  function mutateObject(obj){
+  function mutateObject(obj, host, poisoning){
     try {
-      const isArray = Array.isArray(obj);
-      const out = isArray ? [] : {};
-      for (const [k,v] of Object.entries(obj)){
-        out[k] = (v && typeof v === 'object') ? mutateObject(v) : mutateKeyValue(k,v);
-      }
-      // Attach coarse synthetic behavior noise on top-level analytic objects
-      if (!isArray && obj && typeof obj === 'object' && !('poise_noise' in out)) {
-        out.poise_noise = {
-          pages_seen: Math.floor(1 + rand()*10),
-          clicks: Math.floor(1 + rand()*25),
-          scroll_depth: [25,50,75,100][Math.floor(rand()*4)],
-          dwell_bucket_sec: [5,15,30,60,120][Math.floor(rand()*5)]
-        };
-      }
-      return out;
+      const trackerHost = host || location.hostname;
+      const r = seededRandForHost(trackerHost);
+      const persona = withDistinctFingerprint(buildPersona(r), obj, r);
+      return sanitizeTelemetry(obj, r, persona, '', poisoning);
     } catch { return obj; }
   }
-
-  // Wrap fetch
-  try {
-    if (typeof window.fetch === 'function'){
-      const origFetch = window.fetch.bind(window);
-      window.fetch = async function(input, init){
-        try {
-          const url = (typeof input === 'string') ? input : input.url;
-          // In Audit mode: never mutate payloads; just pass through
-          if (AUDIT && isMatch(url)) {
-            return origFetch(input, init);
-          }
-          if (shouldPoison(url)){
-            const i = init ? { ...init } : undefined;
-            if (i && i.body && typeof i.body === 'string'){
-              const ct = (i.headers && (i.headers['Content-Type'] || i.headers.get?.('Content-Type'))) || '';
-              if (String(ct).toLowerCase().includes('json')){
-                try { const parsed = JSON.parse(i.body); i.body = JSON.stringify(mutateObject(parsed)); } catch {}
-              }
-            }
-            if (!init && input instanceof Request){
-              const ct = input.headers.get('Content-Type')||'';
-              if (ct.includes('application/json')){
-                try { const txt = await input.clone().text(); const parsed = JSON.parse(txt); const body = JSON.stringify(mutateObject(parsed)); return origFetch(new Request(input, { body })); } catch {}
-              }
-            }
-            if (YT_TELEMETRY_NOISE && isYouTubeTelemetry(url)){
-              try {
-                const u = new URL(url, location.href);
-                u.searchParams.set('xpn', Math.floor(rand()*1e9).toString(36));
-                u.searchParams.set('prv', Math.floor(rand()*1e6).toString());
-                u.searchParams.set('ab', ['A','B','C','D'][Math.floor(rand()*4)]);
-                if (typeof input === 'string') {
-                  input = u.toString();
-                } else if (input instanceof Request) {
-                  input = new Request(u.toString(), input);
-                }
-              } catch {}
-            }
-          }
-        } catch {}
-        return origFetch(input, init);
-      };
-    }
-  } catch {}
-
-  // Wrap XHR
-  try {
-    const XO = window.XMLHttpRequest;
-    if (XO){
-      const open = XO.prototype.open;
-      const send = XO.prototype.send;
-      XO.prototype.open = function(method, url, ...rest){ this.__mpUrl = url; return open.call(this, method, url, ...rest); };
-      XO.prototype.send = function(body){
-        try {
-          // In Audit mode: never mutate payloads; just pass through
-          if (AUDIT && isMatch(this.__mpUrl)){
-            return send.call(this, body);
-          }
-          if (body && typeof body === 'string' && shouldPoison(this.__mpUrl)){
-            if (body.trim().startsWith('{')){ try { const parsed = JSON.parse(body); body = JSON.stringify(mutateObject(parsed)); } catch {} }
-          }
-          if (YT_TELEMETRY_NOISE && isYouTubeTelemetry(this.__mpUrl)){
-            try {
-              const u = new URL(this.__mpUrl, location.href);
-              u.searchParams.set('xpn', Math.floor(rand()*1e9).toString(36));
-              u.searchParams.set('prv', Math.floor(rand()*1e6).toString());
-              this.__mpUrl = u.toString();
-            } catch {}
-          }
-        } catch {}
-        return send.call(this, body);
-      };
-    }
-  } catch {}
 
   // Wrap WebSocket
   try {
@@ -734,9 +935,12 @@
               return origSend(data);
             }
             if (shouldPoison(urlStr) && typeof data === 'string' && data.trim().startsWith('{')){
+              const beforePreview = payloadPreview(data);
               const parsed = JSON.parse(data);
-              const mutated = mutateObject(parsed);
+              const benjiBinding = benjiBindingForUrl(urlStr);
+              const mutated = mutateObject(parsed, hostOf(urlStr), benjiBinding?.poisoning);
               data = JSON.stringify(mutated);
+              postPoison({ url: urlStr, method: 'ws', beforePreview, afterPreview: payloadPreview(data), action: benjiBinding ? 'benji_modify' : 'modify', ruleId: benjiBinding ? 'benji_endpoint' : '' });
             }
           } catch {}
           return origSend(data);
@@ -781,43 +985,76 @@
     Date.now = function(){ const v = origDateNow(); return Math.floor((v + skew) / stepMs) * stepMs; };
   } catch {}
 
+  // Never expose the host timezone or default Intl locale.
+  try {
+    const offsetSeconds = PAGE_PERSONA.offsetSeconds ?? TIMEZONE_OFFSETS_SECONDS[PAGE_PERSONA.tz] ?? 0;
+    const syntheticOffsetMinutes = -(offsetSeconds / 60);
+    const datePrototype = Date.prototype;
+    const originalToLocaleString = datePrototype.toLocaleString;
+    const originalToLocaleDateString = datePrototype.toLocaleDateString;
+    const originalToLocaleTimeString = datePrototype.toLocaleTimeString;
+    Object.defineProperty(datePrototype, 'getTimezoneOffset', { configurable: true, value(){ return syntheticOffsetMinutes; } });
+    Object.defineProperty(datePrototype, 'toLocaleString', { configurable: true, value(_locales, options){ return originalToLocaleString.call(this, PAGE_PERSONA.locale, { ...(options || {}), timeZone: PAGE_PERSONA.tz }); } });
+    Object.defineProperty(datePrototype, 'toLocaleDateString', { configurable: true, value(_locales, options){ return originalToLocaleDateString.call(this, PAGE_PERSONA.locale, { ...(options || {}), timeZone: PAGE_PERSONA.tz }); } });
+    Object.defineProperty(datePrototype, 'toLocaleTimeString', { configurable: true, value(_locales, options){ return originalToLocaleTimeString.call(this, PAGE_PERSONA.locale, { ...(options || {}), timeZone: PAGE_PERSONA.tz }); } });
+  } catch {}
+  try {
+    const installIntlProfile = (name, forceTimezone) => {
+      const Original = Intl[name];
+      if (typeof Original !== 'function') return;
+      const Wrapped = function(_locales, options){
+        const nextOptions = forceTimezone ? { ...(options || {}), timeZone: PAGE_PERSONA.tz } : options;
+        return new Original(PAGE_PERSONA.locale, nextOptions);
+      };
+      Wrapped.prototype = Original.prototype;
+      Object.setPrototypeOf(Wrapped, Original);
+      if (typeof Original.supportedLocalesOf === 'function') Wrapped.supportedLocalesOf = Original.supportedLocalesOf.bind(Original);
+      Object.defineProperty(Intl, name, { configurable: true, writable: true, value: Wrapped });
+    };
+    installIntlProfile('DateTimeFormat', true);
+    ['NumberFormat','Collator','PluralRules','RelativeTimeFormat','ListFormat','DisplayNames','Segmenter'].forEach(name => installIntlProfile(name, false));
+  } catch {}
+
   // Navigator clamping
   try {
     if (CFG.modules?.navigatorClamp !== false) {
-      const fake = {
-        hardwareConcurrency: 4,
-        deviceMemory: 4,
-        platform: 'Win32',
-        language: 'en-US',
-        languages: ['en-US','en'],
+      const navigatorProfile = {
+        hardwareConcurrency: PAGE_PERSONA.hardwareConcurrency,
+        deviceMemory: PAGE_PERSONA.deviceMemory,
+        platform: PAGE_PERSONA.platform,
+        language: PAGE_PERSONA.locale,
+        languages: Object.freeze([...IDENTITY.languages]),
+        userAgent: PAGE_PERSONA.ua,
+        appName: 'Netscape',
+        appVersion: PAGE_PERSONA.ua.replace(/^Mozilla\//, ''),
         vendor: 'Google Inc.',
+        maxTouchPoints: PAGE_PERSONA.touchPoints
       };
-      for (const [k,v] of Object.entries(fake)) {
+      for (const [k,v] of Object.entries(navigatorProfile)) {
         if (k in navigator) {
           try { Object.defineProperty(navigator, k, { configurable: true, get(){ return v; } }); } catch {}
         }
       }
-      // Clamp userAgentData where present (Chromium). Keep brands generic.
+      // Chromium exposes User-Agent Client Hints. Removing them from a
+      // Chromium engine is itself a distinguishing signal, so present a
+      // consistent low-entropy brand set that agrees with the UA string.
       try {
         if ('userAgentData' in navigator && navigator.userAgentData) {
-          const uaData = navigator.userAgentData;
-          const brands = [
-            { brand: 'Chromium', version: '124' },
-            { brand: 'Not.A/Brand', version: '99' }
-          ];
+          const low = () => ({ brands: IDENTITY.brands.map(b => ({ ...b })), mobile: false, platform: PAGE_PERSONA.uaPlatform });
+          const high = {
+            architecture: 'x86', bitness: '64', model: '', platformVersion: '10.0.0', wow64: false, formFactors: ['Desktop'],
+            uaFullVersion: IDENTITY.fullVersion, fullVersionList: IDENTITY.fullVersionList
+          };
+          const uad = Object.create(Object.getPrototypeOf(navigator.userAgentData), {
+            brands: { get(){ return low().brands; } },
+            mobile: { get(){ return false; } },
+            platform: { get(){ return PAGE_PERSONA.uaPlatform; } },
+            getHighEntropyValues: { value: hints => Promise.resolve({ ...low(), ...Object.fromEntries([...(hints || [])].filter(h => h in high).map(h => [h, structuredClone(high[h])])) }) },
+            toJSON: { value: () => low() }
+          });
           Object.defineProperty(navigator, 'userAgentData', {
             configurable: true,
-            get() {
-              return {
-                mobile: false,
-                brands,
-                getHighEntropyValues: async (hints) => {
-                  const out = { architecture: 'x86', bitness: '64', platform: 'Windows', model: '' };
-                  if (Array.isArray(hints)) hints.forEach(h => { if (!(h in out)) out[h] = ''; });
-                  return out;
-                }
-              };
-            }
+            get(){ return uad; }
           });
         }
       } catch {}
@@ -860,7 +1097,8 @@
         initiator: location.href,
         action: ev.action || '',
         ruleId: ev.ruleId || '',
-        preview: (ev.preview || '').toString().slice(0, 300)
+        beforePreview: (ev.beforePreview || '').toString().slice(0, 16384),
+        afterPreview: (ev.afterPreview || '').toString().slice(0, 16384)
       };
       window.dispatchEvent(new CustomEvent('__POISE_POISONED', { detail }));
     } catch {}
@@ -872,6 +1110,21 @@
       const amp = amplitudeFor('canvas');
       const ctx2dProto = window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype;
       const canvasProto = HTMLCanvasElement && HTMLCanvasElement.prototype;
+      const offscreenCanvasProto = window.OffscreenCanvas && OffscreenCanvas.prototype;
+      function installFrequentReadbackContext(proto){
+        if (!proto || typeof proto.getContext !== 'function') return;
+        const originalGetContext = proto.getContext;
+        proto.getContext = function(type, attributes){
+          const normalizedType = String(type || '').toLowerCase();
+          if (normalizedType === '2d') {
+            const supplied = attributes && typeof attributes === 'object' ? attributes : {};
+            return originalGetContext.call(this, type, { ...supplied, willReadFrequently: true });
+          }
+          return originalGetContext.apply(this, arguments);
+        };
+      }
+      installFrequentReadbackContext(canvasProto);
+      installFrequentReadbackContext(offscreenCanvasProto);
       function noisifyImageData(img){
         const d = img.data; for (let i=0;i<d.length;i+=4){
           const n = (randSigned()*amp*255)|0; d[i]=(d[i]+n)&255; d[i+1]=(d[i+1]+n)&255; d[i+2]=(d[i+2]+n)&255;
@@ -879,8 +1132,8 @@
       }
       if (ctx2dProto && ctx2dProto.getImageData){
         const orig = ctx2dProto.getImageData;
-        ctx2dProto.getImageData = function(x,y,w,h){
-          const img = orig.call(this, x,y,w,h);
+        ctx2dProto.getImageData = function(...args){
+          const img = orig.apply(this, args);
           try { return noisifyImageData(img); } catch { return img; }
         };
       }
@@ -909,8 +1162,13 @@
         const getParameter = gl.getParameter.bind(gl);
         gl.getParameter = function(p){
           try {
-            if (p === 37446 /* UNMASKED_VENDOR_WEBGL */) return 'Google Inc.';
-            if (p === 37447 /* UNMASKED_RENDERER_WEBGL */) return 'ANGLE (Intel, ANGLE)';
+            // One common Intel graphics card, for every user. Without the debug extension the
+            // browser answers null, and that stays null.
+            const real = getParameter(p);
+            if (real == null) return real;
+            if (p === 37445 /* UNMASKED_VENDOR_WEBGL */) return 'Google Inc. (Intel)';
+            if (p === 37446 /* UNMASKED_RENDERER_WEBGL */) return 'ANGLE (Intel, Intel(R) UHD Graphics (0x00009A60) Direct3D11 vs_5_0 ps_5_0, D3D11)';
+            return real;
           } catch {}
           return getParameter(p);
         };

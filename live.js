@@ -86,29 +86,15 @@
     try { tr.dataset.kind = kind; } catch {}
     const t = document.createElement('td'); t.textContent = timeStr(entry.ts||Date.now()); tr.appendChild(t);
     const u = document.createElement('td');
-    // Prefer remote request URL from entry.request.url; fall back to legacy entry.url/initiator.
     const req = entry && entry.request ? entry.request : {};
-    const primaryUrl = req.url || entry.url || '';
-    const baseForRelative = req.initiator || entry.initiator || location.href;
-    const urlRaw = String(primaryUrl||'');
-    let url = urlRaw;
-    try { url = new URL(urlRaw || '', baseForRelative || location.href).toString(); } catch {}
-    let displayDomain = '';
-    let displayPath = '';
-    try {
-      const urlObj = new URL(url);
-      displayDomain = urlObj.hostname.replace(/^www\./, '');
-      displayPath = urlObj.pathname === '/' ? '' : urlObj.pathname;
-    } catch (e) {
-      const stripped = url.replace(/^https?:\/\//, '').split('?')[0];
-      const slash = stripped.indexOf('/');
-      if (slash === -1) { displayDomain = stripped; displayPath = ''; }
-      else { displayDomain = stripped.slice(0, slash); displayPath = stripped.slice(slash); }
-    }
-    const dSpan = document.createElement('span'); dSpan.textContent = displayDomain; dSpan.className = 'url-domain'; u.appendChild(dSpan);
-    if (displayPath) { const pSpan = document.createElement('span'); pSpan.textContent = displayPath; pSpan.className = 'url-path'; u.appendChild(pSpan); }
-    u.title = url;
-    u.style.whiteSpace = 'nowrap'; u.style.overflow = 'hidden'; u.style.textOverflow = 'ellipsis';
+    const endpointId = req.endpointId || '';
+    const dSpan = document.createElement('span'); dSpan.textContent = 'Resolving URL...'; dSpan.className = 'url-domain'; u.appendChild(dSpan);
+    if (endpointId) {
+      chrome.runtime.sendMessage({ type: 'RESOLVE_EPHEMERAL_ENDPOINT', endpointId }).then(response => {
+        dSpan.textContent = response?.ok ? response.endpoint : 'URL expired with browser session';
+      }).catch(() => { dSpan.textContent = 'URL expired with browser session'; });
+    } else dSpan.textContent = 'No network URL';
+    u.style.whiteSpace = 'normal'; u.style.overflowWrap = 'anywhere';
     tr.appendChild(u);
     const rule = document.createElement('td');
     const type = entry.type || 'event';
@@ -124,7 +110,7 @@
     rule.appendChild(tag);
     if (action){
       const aSpan = document.createElement('span');
-      aSpan.textContent = ' b7 ' + action;
+      aSpan.textContent = ' / ' + action;
       aSpan.style.marginLeft = '6px';
       aSpan.style.color = 'var(--muted)';
       rule.appendChild(aSpan);
@@ -135,15 +121,19 @@
     const blockPattern = document.createElement('button'); blockPattern.textContent = 'Block pattern'; blockPattern.className='secondary'; blockPattern.style.marginLeft='6px';
     
     allowPattern.addEventListener('click', async ()=>{
-      const key = pathKeyOf(url); if (!key) return;
       try {
+        const resolved = await chrome.runtime.sendMessage({ type: 'RESOLVE_EPHEMERAL_ENDPOINT', endpointId });
+        if (!resolved?.ok) { setStatus('Raw endpoint expired; wait for the next event.'); return; }
+        const key = pathKeyOf(resolved.endpoint); if (!key) return;
         const res = await chrome.runtime.sendMessage({ type: 'ADD_TO_WHITELIST_PATHS', path: key });
         if (res && res.ok){ allowPattern.textContent = 'Allowed'; allowPattern.disabled = true; setStatus('Pattern added to allow list.'); }
       } catch {}
     });
     blockPattern.addEventListener('click', async ()=>{
-      const key = pathKeyOf(url); if (!key) return;
       try {
+        const resolved = await chrome.runtime.sendMessage({ type: 'RESOLVE_EPHEMERAL_ENDPOINT', endpointId });
+        if (!resolved?.ok) { setStatus('Raw endpoint expired; wait for the next event.'); return; }
+        const key = pathKeyOf(resolved.endpoint); if (!key) return;
         const res = await chrome.runtime.sendMessage({ type: 'ADD_TO_BLACKLIST_PATHS', path: key });
         if (res && res.ok){ blockPattern.textContent = 'Blocked'; blockPattern.disabled = true; setStatus('Pattern added to block list.'); }
       } catch {}

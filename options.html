@@ -4,7 +4,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Privateness.network — Data Protection (Options)</title>
+    <title>PrivateNESS</title>
     <style>
         :root {
             color-scheme: dark;
@@ -17,6 +17,8 @@
             --border: #1f2630;
             --border-strong: #2b3542;
             --ok: #36c38a;
+            --play: #f4b64d;
+            --counter: #ff6b68;
         }
 
         /* Subtle verification badge */
@@ -67,6 +69,85 @@
             margin: 0 auto;
             padding: 28px
         }
+
+        .app-header { display:flex; align-items:center; gap:12px; margin:4px 0 22px; flex-wrap:wrap; }
+        .app-title { margin:0; font-size:22px; }
+        .app-mark { width:36px; height:36px; border-radius:6px; border:1px solid var(--border); background:#0e1418; }
+        .protection-overview { display:grid; grid-template-columns:minmax(240px,.75fr) minmax(320px,1.25fr); gap:28px; align-items:center; }
+        .logging-status { display:flex; align-items:center; gap:14px; margin:0 0 14px; padding:13px 16px; border:1px solid var(--border-strong); border-left:4px solid var(--muted); border-radius:8px; background:#10161a; }
+        .logging-status.on { border-left-color:var(--ok); }
+        .logging-status-copy { min-width:220px; flex:1 1 auto; }
+        .logging-status-title { display:block; margin-bottom:3px; font-size:14px; font-weight:700; }
+        .logging-status-detail { color:var(--muted); font-size:12px; line-height:1.45; }
+        .logging-status-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
+        .logging-status-actions[hidden] { display:none; }
+        .logging-off-notice { padding:18px; border:1px dashed var(--border-strong); border-radius:7px; color:var(--muted); text-align:center; line-height:1.55; }
+        .status-line { display:flex; align-items:center; gap:10px; font-size:18px; font-weight:650; }
+        .status-dot { width:10px; height:10px; border-radius:50%; background:var(--ok); box-shadow:0 0 0 4px rgba(54,195,138,.12); }
+        .status-dot.off { background:#d46a61; box-shadow:0 0 0 4px rgba(212,106,97,.12); }
+        .level-label { display:block; margin:0 0 9px; font-size:13px; color:var(--muted); }
+        .level-control { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; padding:4px; border:1px solid var(--border-strong); background:#0e1418; border-radius:7px; }
+        .level-control button { min-height:42px; padding:8px 10px; border:0; border-radius:5px; background:transparent; color:var(--muted); }
+        .level-control button[aria-pressed="true"] { background:#263d50; color:var(--text); }
+        .level-note { min-height:18px; margin-top:9px; }
+        .disclosure { margin-bottom:14px; border:1px solid var(--border-strong); border-radius:8px; background:var(--panel); }
+        .disclosure > summary { cursor:pointer; list-style:none; display:flex; align-items:center; gap:10px; min-height:52px; padding:0 18px; font-weight:650; }
+        .disclosure > summary::-webkit-details-marker { display:none; }
+        .disclosure > summary::before { content:'+'; width:20px; color:var(--accent); font-size:20px; font-weight:400; }
+        .disclosure[open] > summary::before { content:'−'; }
+        .disclosure-summary-note { margin-left:auto; color:var(--muted); font-size:12px; font-weight:400; }
+        .disclosure-content { padding:0 14px 14px; }
+        .disclosure-content > .card:last-child { margin-bottom:0; }
+        .advanced-intro { display:flex; align-items:center; justify-content:space-between; gap:14px; padding:4px 6px 16px; }
+        #mode { display:none; }
+        .beta-warning, .help-section { display:none; }
+        .term-help { margin:0 0 16px; border:1px solid var(--border); border-radius:7px; background:#0e1418; }
+        .term-help summary { cursor:pointer; padding:11px 13px; color:#cfe4ff; font-weight:650; }
+        .term-help-body { padding:0 13px 13px; color:var(--muted); font-size:12px; line-height:1.55; }
+        .term-help-body p { margin:8px 0 0; }
+        .term-help-body strong { color:var(--text); }
+        .container { display:flex; flex-direction:column; }
+        .app-header { order:1; }
+        .protection-overview { order:2; }
+        #activityLoggingStatus { order:3; }
+        #fightBack { order:4; }
+        #recentActivity { order:5; }
+        #deletionDesk { order:6; }
+        #advancedTools { order:7; }
+        .container > hr, .container > footer { order:20; }
+        .container > script, .container > .modal { order:30; }
+        .benji-purpose { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:18px; align-items:center; margin:0 0 16px; padding:18px; border:1px solid #6f5426; border-left:4px solid var(--play); border-radius:8px; background:#15181a; }
+        .benji-purpose h2 { margin:0 0 7px; font-size:20px; }
+        .benji-purpose p { margin:0; max-width:900px; color:#d0d8df; font-size:13px; line-height:1.55; }
+        .benji-purpose-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:flex-end; }
+        .benji-purpose-action { white-space:nowrap; border-color:#80602c; color:#ffe1a3; background:#191710; }
+        .benji-game-loop { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:12px 0 0; counter-reset:benji-step; }
+        .benji-game-step { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:12px; }
+        .benji-game-step::before { counter-increment:benji-step; content:counter(benji-step); display:grid; place-items:center; flex:0 0 24px; width:24px; height:24px; border:1px solid #80602c; border-radius:50%; color:#ffe1a3; background:#1b1710; font-weight:700; }
+        .benji-scoreboard { display:grid; grid-template-columns:auto auto minmax(140px,1fr); gap:16px; align-items:center; margin:0 0 16px; padding:12px 14px; border:1px solid var(--border); border-radius:8px; background:#0e1418; }
+        .benji-score { display:flex; align-items:baseline; gap:6px; min-width:110px; }
+        .benji-score strong { color:#b4ffd0; font-size:22px; }
+        .benji-score:nth-child(2) strong { color:#ffd17a; }
+        .benji-score span { color:var(--muted); font-size:12px; }
+        .benji-proof-track { height:8px; overflow:hidden; border-radius:4px; background:#1c252d; }
+        .benji-proof-fill { width:0; height:100%; background:var(--ok); transition:width .35s ease; box-shadow:0 0 12px rgba(54,195,138,.55); }
+        .benji-proof-note { display:block; margin-top:6px; color:var(--muted); font-size:11px; }
+        .counterplay-heading { margin:18px 0 8px; font-size:13px; color:var(--text); }
+        .counterplay-picker { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+        .counterplay-option { min-height:76px; padding:12px; text-align:left; border:1px solid var(--border-strong); border-radius:8px; background:#10161b; color:var(--text); }
+        .counterplay-option strong, .counterplay-option span { display:block; }
+        .counterplay-option span { margin-top:5px; color:var(--muted); font-size:11px; line-height:1.4; }
+        .counterplay-option[aria-pressed="true"] { border-color:#9b6f25; background:#211b10; box-shadow:inset 0 0 0 1px rgba(244,182,77,.35); }
+        .counterplay-option[aria-pressed="true"] strong { color:#ffd17a; }
+        .counterplay-impact { margin:10px 0 14px; padding:10px 12px; border-left:3px solid var(--play); background:#15191c; color:#cdd6df; font-size:12px; line-height:1.5; }
+        .counterplay-tuning { margin:0 0 14px; border:1px solid var(--border); border-radius:8px; background:#0e1418; }
+        .counterplay-tuning > summary { cursor:pointer; padding:11px 13px; color:#cfe4ff; font-weight:650; }
+        .counterplay-tuning-body { padding:0 13px 13px; }
+        .benji-toast { position:fixed; right:24px; bottom:24px; z-index:10000; width:min(360px,calc(100vw - 32px)); box-sizing:border-box; padding:14px 16px 14px 48px; border:1px solid #2e8d65; border-radius:8px; background:#10241c; color:var(--text); box-shadow:0 14px 34px rgba(0,0,0,.45); opacity:0; transform:translateY(14px); pointer-events:none; transition:opacity .18s ease,transform .18s ease; }
+        .benji-toast::before { content:''; position:absolute; left:17px; top:17px; width:16px; height:9px; border-left:3px solid #7ce2b4; border-bottom:3px solid #7ce2b4; transform:rotate(-45deg); }
+        .benji-toast.show { opacity:1; transform:translateY(0); }
+        .benji-toast strong { display:block; color:#b4ffd0; }
+        .benji-toast span { display:block; margin-top:3px; color:#c4d2ca; font-size:12px; overflow-wrap:anywhere; }
 
         h1 {
             font-size: 24px;
@@ -302,6 +383,14 @@
             border-radius: 8px;
             color: #c9e1ff
         }
+        .payload-comparison {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+        }
+        .payload-comparison h3 { font-size: 13px; margin: 0 0 6px; }
+        .payload-comparison pre { min-height: 260px; max-height: 55vh; overflow: auto; margin: 0; }
+        @media (max-width: 850px) { .payload-comparison { grid-template-columns: 1fr; } }
 
         .link {
             color: #8ec1ff;
@@ -338,20 +427,273 @@
             box-shadow: 0 2px 0 0 var(--border) inset;
             z-index: 1;
         }
-        /* Fixed column widths for steady visuals - truncate URLs properly */
+        /* Fixed column widths for steady endpoint-token visuals */
         #logsTable { table-layout: fixed; width: 100%; }
         #logsTable th:nth-child(1), #logsTable td:nth-child(1) { width: 80px; } /* Time */
-        #logsTable th:nth-child(2), #logsTable td:nth-child(2) { width: auto; min-width: 200px; } /* URL (flexible but truncated) */
+        #logsTable th:nth-child(2), #logsTable td:nth-child(2) { width: auto; min-width: 200px; } /* URL */
         #logsTable th:nth-child(3), #logsTable td:nth-child(3) { width: 120px; } /* Rule */
-        #logsTable th:nth-child(4), #logsTable td:nth-child(4) { width: 200px; } /* Actions */
+        #logsTable th:nth-child(4), #logsTable td:nth-child(4) { width: 300px; } /* Actions */
         #logsTable td {
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            white-space: normal;
+            overflow-wrap: anywhere;
         }
         #logsTable tbody tr:hover { 
             background: rgba(255,255,255,.02);
         }
+        .activity-actions button:not(:last-child) { display:none; }
+        .activity-actions button:last-child { margin-left:0 !important; }
+
+        .benji-wire-form {
+            display: grid;
+            grid-template-columns: minmax(320px, 1.45fr) minmax(180px, .55fr) auto;
+            gap: 10px;
+            align-items: end;
+        }
+        .benji-wire-form label { display: grid; gap: 6px; margin: 0; }
+        .benji-url-scope { grid-column:1 / 2; margin-top:-4px; line-height:1.45; }
+        .benji-wire-form input {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 9px 10px;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            background: #0e1418;
+            color: var(--text);
+        }
+        .collector-identity {
+            grid-column: 1 / -1;
+            border-left: 3px solid var(--accent);
+            background: #10191f;
+            padding: 10px 12px;
+            line-height: 1.5;
+        }
+        .collector-identity.known { border-left-color:#36c38a; background:#102019; }
+        .collector-identity strong { display:block; font-size:14px; }
+        .collector-identity-domain { display:block; color:#c9e1ff; overflow-wrap:anywhere; margin:2px 0 5px; }
+        .collector-links { display:flex; flex-wrap:wrap; gap:12px; margin-top:6px; }
+        .collector-links a { color:#8ec1ff; }
+        a.button-link {
+            display:inline-flex; align-items:center; justify-content:center; min-height:34px;
+            padding:0 11px; border:1px solid #2e8d65; border-radius:6px;
+            background:#0d2a1d; color:#b4ffd0; text-decoration:none; font-weight:650;
+        }
+        .collector-attribution { display:block; margin-top:5px; color:var(--muted); }
+        .collector-directory-tools { display:flex; gap:10px; align-items:end; margin-bottom:12px; }
+        .collector-directory-tools label { display:grid; gap:6px; flex:1; margin:0; }
+        .collector-directory-tools input {
+            width:100%; box-sizing:border-box; padding:9px 10px; border-radius:8px;
+            border:1px solid var(--border); background:#0e1418; color:var(--text);
+        }
+        .collector-directory { border-top:1px solid var(--border); }
+        .collector-record {
+            display:grid;
+            grid-template-columns:minmax(220px,.8fr) minmax(320px,1.4fr) minmax(170px,.55fr);
+            gap:16px;
+            padding:16px 0;
+            border-bottom:1px solid var(--border);
+            align-items:start;
+        }
+        .collector-record h3 { margin:0 0 3px; font-size:15px; }
+        .collector-product { color:var(--muted); font-size:12px; }
+        .collector-category { display:inline-block; margin-top:7px; color:#f5c56d; font-size:12px; }
+        .collector-domains { display:block; color:#c9e1ff; overflow-wrap:anywhere; margin-bottom:7px; }
+        .collector-guidance { color:var(--muted); font-size:12px; line-height:1.55; }
+        .collector-case { display:grid; gap:8px; }
+        .collector-case label { display:grid; gap:5px; margin:0; font-size:12px; color:var(--muted); }
+        .collector-case select { width:100%; }
+        .collector-route-note { color:var(--muted); font-size:11px; line-height:1.4; }
+        .collector-seen { color:#7ce2b4; font-size:12px; font-weight:700; }
+        .cleanup-packet-builder { margin:16px 0; padding:16px; border:1px solid #47775f; border-left:4px solid #36c38a; border-radius:8px; background:#0e1915; }
+        .cleanup-packet-builder[hidden] { display:none; }
+        .cleanup-packet-heading { display:flex; justify-content:space-between; gap:16px; align-items:start; margin-bottom:12px; }
+        .cleanup-packet-heading h3 { margin:0 0 4px; font-size:16px; }
+        .cleanup-packet-grid { display:grid; grid-template-columns:minmax(170px,.45fr) minmax(170px,.45fr) minmax(300px,1.1fr); gap:12px; }
+        .cleanup-packet-grid label { display:grid; gap:6px; margin:0; }
+        .cleanup-packet-grid textarea { min-height:96px; resize:vertical; }
+        .cleanup-packet-grid textarea { width:100%; box-sizing:border-box; padding:10px; border:1px solid var(--border); border-radius:6px; background:#0e1418; color:var(--text); }
+        .cleanup-packet-wide { grid-column:1 / -1; }
+        .cleanup-packet-actions { display:flex; flex-wrap:wrap; gap:9px; align-items:center; margin-top:12px; }
+        .cleanup-packet-actions .primary { background:#16794e; border-color:#239b68; }
+        #benjiEndpointAdd, .benji-edit-panel button.primary { background:var(--play); border-color:#9b6f25; color:#211605; font-weight:700; }
+        #benjiEndpointAdd:hover, .benji-edit-panel button.primary:hover { filter:brightness(1.08); }
+        .benji-endpoint-map { display: grid; gap: 10px; margin-top: 14px; }
+        .benji-binding {
+            display: grid;
+            grid-template-columns: 142px minmax(260px, 1fr) auto;
+            align-items: center;
+            gap:14px;
+            min-height:72px;
+            border:1px solid #24573f;
+            border-radius:8px;
+            background:#102019;
+            padding:12px;
+        }
+        .benji-binding.delivered { border-color:#36c38a; background:#10281e; box-shadow:0 0 0 1px rgba(54,195,138,.2), 0 8px 24px rgba(0,0,0,.24); }
+        .benji-binding.just-delivered { animation:counterplay-land 1.25s ease-out; }
+        @keyframes counterplay-land {
+            0% { background:#20583e; box-shadow:0 0 0 4px rgba(54,195,138,.48), 0 10px 30px rgba(54,195,138,.22); transform:translateY(-2px); }
+            100% { background:#10281e; box-shadow:0 0 0 1px rgba(54,195,138,.2), 0 8px 24px rgba(0,0,0,.24); transform:translateY(0); }
+        }
+        .benji-binding.just-armed { animation:benji-confirm 1.15s ease-out; }
+        @keyframes benji-confirm { 0% { background:rgba(54,195,138,.28); box-shadow:0 0 0 2px rgba(54,195,138,.45); } 100% { background:transparent; box-shadow:0 0 0 0 rgba(54,195,138,0); } }
+        .benji-endpoint-button {
+            min-width: 132px;
+            border-radius: 6px;
+            background: #133b1e;
+            color: #b4ffd0;
+            border-color: #1f6a34;
+            font-weight: 700;
+        }
+        .benji-endpoint-button.off {
+            background: #171c21;
+            color: var(--muted);
+            border-color: var(--border-strong);
+        }
+        .benji-wire { display:none; }
+        .benji-endpoint-detail { min-width: 0; }
+        .benji-endpoint-label { font-weight: 650; }
+        .benji-endpoint-url {
+            display: block;
+            margin-top: 4px;
+            overflow-wrap: anywhere;
+            color: #c9e1ff;
+        }
+        .benji-endpoint-state { display: block; margin-top: 4px; }
+        .benji-delivered-title { color:#7ce2b4; font-weight:700; }
+        .benji-proof-button { margin-top:8px; border-color:#2e8d65; color:#b4ffd0; background:#0d2a1d; }
+        .benji-binding-actions { display:flex; gap:8px; align-items:center; }
+        .benji-edit-panel { grid-column:1 / -1; display:grid; grid-template-columns:minmax(180px,.55fr) minmax(300px,1.45fr) auto; gap:10px; align-items:end; margin:10px 0 4px; padding:14px; border:1px solid #5b4a2c; border-radius:8px; background:#17191a; }
+        .benji-edit-panel[hidden] { display:none; }
+        .benji-edit-panel label { display:grid; gap:6px; margin:0; }
+        .benji-edit-panel input { width:100%; box-sizing:border-box; padding:9px 10px; border-radius:6px; border:1px solid var(--border-strong); background:#0e1418; color:var(--text); }
+        .benji-edit-actions { display:flex; gap:8px; }
+        .benji-edit-note { grid-column:1 / -1; color:var(--muted); font-size:11px; }
+        .benji-poisoning-controls {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(150px, 1fr));
+            gap: 8px 14px;
+            margin-top: 14px;
+        }
+        .benji-poisoning-controls label { margin: 0; min-width: 0; }
+        .benji-poisoning-controls label.poisoning-value { display: grid; align-items: start; gap: 6px; grid-column: span 2; }
+        .benji-poisoning-controls input[type="url"], .benji-poisoning-controls input[type="text"] {
+            width: 100%; box-sizing: border-box; padding: 9px 10px; border-radius: 6px;
+            border: 1px solid var(--border); background: #0e1418; color: var(--text);
+        }
+        .worm-controls {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(240px, 1fr));
+            gap: 10px 16px;
+            margin-top: 18px;
+            padding-top: 16px;
+            border-top: 1px solid var(--border);
+        }
+        .worm-controls label { display: grid; gap: 6px; margin: 0; }
+        .worm-controls input:not([type="checkbox"]), .worm-template {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 9px 10px;
+            border-radius: 6px;
+            border: 1px solid var(--border);
+            background: #0e1418;
+            color: var(--text);
+        }
+        .worm-actions { display: flex; align-items: end; gap: 8px; flex-wrap: wrap; }
+        .worm-controls label.worm-fallback { display: flex; align-items: center; align-self: end; min-height: 38px; }
+        .worm-results { display: grid; gap: 8px; margin-top: 12px; }
+        .worm-result {
+            display: grid;
+            grid-template-columns: minmax(180px, .7fr) minmax(260px, 1.3fr) auto;
+            gap: 12px;
+            align-items: center;
+            padding: 9px 0;
+            border-top: 1px solid var(--border);
+        }
+        .worm-result code { overflow-wrap: anywhere; color: #c9e1ff; }
+        .worm-template { min-height: 150px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+        .worm-template-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; }
+        .worm-workshop { margin-top:18px; border:1px solid var(--border); border-radius:8px; background:#0e1418; }
+        .worm-workshop > summary { cursor:pointer; list-style:none; display:flex; align-items:center; gap:12px; min-height:48px; padding:0 14px; color:#cfe4ff; font-weight:650; }
+        .worm-workshop > summary::-webkit-details-marker { display:none; }
+        .worm-workshop > summary::before { content:'+'; color:var(--accent); font-size:20px; font-weight:400; }
+        .worm-workshop[open] > summary::before { content:'-'; }
+        .worm-workshop-summary { margin-left:auto; color:var(--muted); font-size:12px; font-weight:400; }
+        .worm-workshop-content { padding:0 14px 14px; }
+        .worm-workshop .worm-controls { margin-top:0; padding-top:14px; }
+        .worm-validation { display:flex; align-items:center; gap:8px; margin-top:9px; color:var(--ok); font-size:12px; }
+        .worm-validation::before { content:''; width:8px; height:8px; border-radius:50%; background:currentColor; box-shadow:0 0 0 3px rgba(54,195,138,.12); }
+        .worm-validation.invalid { color:var(--counter); }
+        .worm-publish {
+            margin-top:18px;
+            padding-top:16px;
+            border-top:1px solid var(--border);
+        }
+        .worm-publish h3 { margin:0 0 6px; font-size:15px; }
+        .worm-publish-grid {
+            display:grid;
+            grid-template-columns:minmax(240px,1fr) minmax(280px,1.4fr) 120px 150px;
+            gap:10px;
+            align-items:end;
+            margin-top:12px;
+        }
+        .worm-publish-grid label { display:grid; gap:6px; margin:0; }
+        .worm-publish-grid input, .worm-publish-grid select {
+            width:100%; box-sizing:border-box; padding:9px 10px; border-radius:8px;
+            border:1px solid var(--border); background:#0e1418; color:var(--text);
+        }
+        .worm-publish-selected-url { display:block; margin-top:6px; color:#c9e1ff; overflow-wrap:anywhere; white-space:normal; }
+        .worm-publish-preview {
+            margin-top:12px;
+            border-left:3px solid var(--play);
+            background:#17170f;
+            padding:12px 14px;
+        }
+        .worm-publish-preview.ready { border-left-color:#36c38a; background:#102019; }
+        .worm-publish-facts { display:grid; grid-template-columns:repeat(4,minmax(120px,1fr)); gap:10px; margin:10px 0; }
+        .worm-publish-fact { min-width:0; }
+        .worm-publish-fact span { display:block; color:var(--muted); font-size:11px; }
+        .worm-publish-fact strong, .worm-publish-fact code { display:block; margin-top:3px; overflow-wrap:anywhere; }
+        .worm-confirm { display:flex; align-items:end; gap:10px; flex-wrap:wrap; margin-top:12px; }
+        .worm-confirm label { display:grid; gap:5px; min-width:230px; margin:0; }
+        .worm-confirm input { padding:9px 10px; border-radius:8px; border:1px solid var(--border); background:#0e1418; color:var(--text); }
+        #wormPublishCommit { background:var(--play); border-color:#9b6f25; color:#211605; font-weight:700; }
+        #wormPublishCommit:disabled { filter:none; opacity:.45; cursor:not-allowed; }
+        .wildcard-counterplay { margin:16px 0 8px; padding:14px 16px; border-left:3px solid var(--play); background:#17170f; }
+        .wildcard-counterplay h3 { margin:0 0 5px; font-size:15px; }
+        .wildcard-counterplay p { margin:5px 0; color:var(--muted); line-height:1.55; }
+        .wildcard-scope { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:10px; }
+        .wildcard-scope strong { color:var(--text); }
+        @media (max-width: 800px) {
+            .container { width:auto; max-width:none; padding:16px; }
+            .protection-overview { grid-template-columns:1fr; gap:20px; }
+            .logging-status { align-items:stretch; flex-direction:column; }
+            .logging-status-actions { justify-content:flex-start; }
+            .level-control { grid-template-columns:1fr; }
+            .disclosure-summary-note { display:none; }
+            .benji-wire-form { grid-template-columns: 1fr; }
+            .collector-identity, .benji-url-scope { grid-column:1; }
+            .collector-directory-tools { align-items:stretch; flex-direction:column; }
+            .collector-record { grid-template-columns:1fr; gap:10px; }
+            .cleanup-packet-grid { grid-template-columns:1fr; }
+            .cleanup-packet-wide { grid-column:1; }
+            .benji-url-scope { grid-column:auto; margin-top:0; }
+            .benji-binding { grid-template-columns:1fr; }
+            .benji-binding .benji-endpoint-detail { grid-column: 1 / -1; margin-top: 10px; }
+            .benji-binding-actions { grid-column:1 / -1; margin-top:8px; }
+            .benji-edit-panel { grid-template-columns:1fr; }
+            .benji-edit-note { grid-column:auto; }
+            .worm-controls, .worm-result, .worm-publish-grid, .worm-publish-facts { grid-template-columns: 1fr; }
+            .benji-poisoning-controls { grid-template-columns: 1fr; }
+            .benji-poisoning-controls label.poisoning-value { grid-column: auto; }
+            .benji-purpose { grid-template-columns:1fr; }
+            .benji-purpose-action { justify-self:start; }
+            .benji-game-loop { grid-template-columns:1fr; }
+            .benji-scoreboard { grid-template-columns:1fr 1fr; }
+            .benji-proof { grid-column:1 / -1; }
+            .benji-toast { right:16px; bottom:16px; }
+            .counterplay-picker { grid-template-columns:1fr; }
+        }
+        @media (prefers-reduced-motion: reduce) { .benji-proof-fill, .benji-toast { transition:none; } .benji-binding.just-armed, .benji-binding.just-delivered { animation:none; } }
 
         /* Focus styles */
         button:focus-visible, input:focus-visible, select:focus-visible { 
@@ -378,69 +720,354 @@
 
 <body>
     <div class="container">
-        <div class="row" style="display:flex;align-items:center;gap:12px;margin-top:4px;flex-wrap:wrap">
-            <img src="favicon.ico" alt="logo" width="28" height="28" style="border-radius:6px;border:1px solid var(--border);background:#0e1418" />
+        <header class="app-header">
+            <img src="favicon.ico" alt="" class="app-mark" />
             <div>
-                <h1 style="margin:0;display:flex;align-items:center;gap:6px">
-                    Privateness — the quality of being private
-                </h1>
-                <div class="small">Powerful privacy protections with clear controls.</div>
+                <h1 class="app-title">PrivateNESS</h1>
+                <div class="small">Privacy loves company.</div>
             </div>
             <div style="margin-left:auto;display:flex;align-items:center;gap:10px">
-                <button id="benji" class="toggle on" aria-pressed="true" title="Global protection">Protection: On</button>
-                <button id="auditToggle" class="toggle" aria-pressed="false" title="Audit/Debug read-only mode">Audit/Debug read-only mode: Off</button>
+                <a href="suite.html" class="badge" style="font-size:14px;padding:7px 14px;color:var(--text)">NESS Suite</a>
+                <button id="benji" class="toggle on" aria-pressed="true" title="Turn protection on or off">Protection on</button>
             </div>
-        </div>
+        </header>
 
-        <div class="card">
-            <div class="row">
-                <label>Mode
-                    <select id="mode">
-                        <option value="baseline">Baseline</option>
-                        <option value="moderate">Moderate</option>
-                        <option value="strict" selected>Strict + Data Poisoning</option>
-                    </select>
-                </label>
-                <div class="small hint">
-                    Baseline: less intense protection for maximum compatibility. Moderate: balanced protection. Strict: strongest protection and active information warfare by data poisoning.
+        <div class="card protection-overview">
+            <div>
+                <div class="status-line"><span id="protectionStatusDot" class="status-dot"></span><span id="protectionStatusText">Protection is active</span></div>
+                <div class="small" style="margin-top:8px">PrivateNESS works quietly in the background. Compatible services such as YouTube are left untouched.</div>
+            </div>
+            <div>
+                <span class="level-label">Protection level</span>
+                <select id="mode" aria-hidden="true" tabindex="-1">
+                    <option value="baseline">Essential</option>
+                    <option value="moderate">Balanced</option>
+                    <option value="strict" selected>Active Data Poisoning</option>
+                </select>
+                <div id="modeButtons" class="level-control" role="group" aria-label="Protection level">
+                    <button type="button" data-mode="baseline" aria-pressed="false">Essential</button>
+                    <button type="button" data-mode="moderate" aria-pressed="false">Balanced</button>
+                    <button type="button" data-mode="strict" aria-pressed="true">Active Data Poisoning</button>
                 </div>
+                <div id="modeNote" class="small level-note">Actively transforms selected tracking data.</div>
             </div>
         </div>
 
-        <!-- Threats section (moved up) -->
+        <section id="activityLoggingStatus" class="logging-status" aria-live="polite">
+            <div class="logging-status-copy">
+                <strong id="loggingStatusTitle" class="logging-status-title">Activity logging is off</strong>
+                <div id="loggingStatusDetail" class="logging-status-detail">No URLs, events, payload comparisons, or activity counters are retained.</div>
+            </div>
+            <div id="loggingActions" class="logging-status-actions" hidden>
+                <button id="viewActivityLogs" class="secondary" type="button">View logs</button>
+                <button id="clearActivityLogs" class="secondary" type="button">Clear logs</button>
+            </div>
+            <button id="toggleActivityLogging" class="secondary" type="button" aria-pressed="false">Turn on logging</button>
+        </section>
+
+        <!-- Events section -->
+        <details class="disclosure" id="recentActivity">
+          <summary>Recent activity <span id="activitySummary" class="disclosure-summary-note">Nothing needs your attention</span></summary>
+          <div class="disclosure-content">
         <fieldset class="card">
-            <legend>Threats</legend>
+            <legend>Protection activity</legend>
+            <div id="loggingOffNotice" class="logging-off-notice">Activity logging is off. PrivateNESS protects you without keeping an activity history. Turn it on from the Logging bar above only when you want a local record.</div>
+            <div id="loggedActivityContent" hidden>
             <div class="row" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
                 <div class="small" style="flex:1 1 auto">
-                    Blocked/poisoned: <strong id="threats">0</strong>
+                    Requests protected: <strong id="threats">0</strong>
                     <span class="small" id="threatsScopeLabel" style="margin-left:8px;color:var(--muted)"></span>
                 </div>
                 <button id="threatScope" class="secondary" title="Toggle threats scope (Global / This tab)" style="padding:6px 10px">Scope: Global</button>
-                <button id="resetThreats" class="secondary" title="Reset counter and erase logs (threat traces)" style="padding:6px 10px">Reset</button>
+                <button id="resetThreats" class="secondary" title="Reset counter and erase local event logs" style="padding:6px 10px">Reset</button>
                 <button id="seeAsTab" class="secondary" title="Open Live log in a new tab" style="padding:6px 10px">Live log (tab)</button>
                 <button id="exportConfig" class="secondary" title="Export configuration as JSON" style="padding:6px 10px">Export</button>
                 <button id="importConfig" class="secondary" title="Import configuration from JSON" style="padding:6px 10px">Import</button>
+                <input id="configImportFile" type="file" accept="application/json,.json" hidden aria-label="Configuration JSON file">
             </div>
             <div class="small hint">Reset sets the counter back to 0 and clears persisted logs and recent in-memory events.</div>
-            <div class="row" id="logsEmpty" class="small" style="color:var(--muted)">No threats yet.</div>
+            <div class="row" id="logsEmpty" class="small" style="color:var(--muted)">No events yet.</div>
             <div class="table-wrap scroll-area scroll-10" id="logsWrap" style="margin-top:6px;">
                 <table id="logsTable" style="width:100%;border-collapse:collapse;display:none">
                     <thead>
                         <tr style="text-align:left;color:var(--muted);font-size:12px">
                             <th style="padding:6px 8px;border-bottom:1px solid var(--border)">Time</th>
                             <th style="padding:6px 8px;border-bottom:1px solid var(--border)">URL</th>
-                            <th style="padding:6px 8px;border-bottom:1px solid var(--border)">Rule</th>
-                            <th style="padding:6px 8px;border-bottom:1px solid var(--border)">Actions</th>
+                            <th style="padding:6px 8px;border-bottom:1px solid var(--border)">Result</th>
+                            <th style="padding:6px 8px;border-bottom:1px solid var(--border)">Your move</th>
                         </tr>
                     </thead>
                     <tbody id="logsBody"></tbody>
                 </table>
             </div>
+            </div>
         </fieldset>
+          </div>
+        </details>
+
+        <details class="disclosure" id="fightBack" open>
+          <summary>Fight back <span id="advancedToolsSummary" class="disclosure-summary-note">You choose what collectors get</span></summary>
+          <div class="disclosure-content">
+        <fieldset class="card">
+            <legend>Benji counterplay</legend>
+            <div class="benji-purpose">
+                <div>
+                    <h2>They take data. You choose what they get.</h2>
+                    <p>Pick a collector and arm a counterplay. When that URL calls again, Benji transforms supported data before the browser sends it. Then PrivateNESS shows the exact before and after as proof.</p>
+                    <div class="benji-game-loop" aria-label="How to use Benji">
+                        <span class="benji-game-step">Choose a collector</span>
+                        <span class="benji-game-step">Choose its counterplay</span>
+                        <span class="benji-game-step">Watch it land</span>
+                    </div>
+                </div>
+                <div class="benji-purpose-actions">
+                    <button id="benjiOpenActivity" class="secondary benji-purpose-action" type="button">Pick from activity</button>
+                    <button id="benjiEnterAnyUrl" class="secondary benji-purpose-action" type="button">Wire any URL</button>
+                </div>
+            </div>
+            <div class="benji-scoreboard" aria-label="Benji results">
+                <div class="benji-score"><strong id="benjiArmedCount">0</strong><span id="benjiArmedLabel">collectors armed</span></div>
+                <div class="benji-score"><strong id="benjiProvedCount">0</strong><span id="benjiProvedLabel">counterplays delivered</span></div>
+                <div class="benji-proof">
+                    <div id="benjiProofTrack" class="benji-proof-track" role="progressbar" aria-label="Armed URLs proved this session" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"><div id="benjiProofFill" class="benji-proof-fill"></div></div>
+                    <span class="benji-proof-note">This score moves only when a real matching request is transformed.</span>
+                </div>
+            </div>
+            <details id="benjiTermsHelp" class="term-help">
+                <summary>What do "Wire Benji" and "Benji armed" mean?</summary>
+                <div class="term-help-body">
+                    <p><strong>What it is good for:</strong> give a known tracking or analytics URL its own stronger, precisely configured protection when the normal protection level is not enough.</p>
+                    <p><strong>Wire Benji</strong> saves a rule for one exact network URL. When the page later sends a matching request, PrivateNESS applies only the transformation categories selected below before handing the request to the browser.</p>
+                    <p><strong>Benji armed</strong> means that saved rule is active and waiting for a matching request. It does not create traffic, contact the URL by itself, scan unrelated traffic, or affect other URLs.</p>
+                    <p>Select <strong>Edit wiring</strong> beside an armed Benji to change the exact URL it watches. Saving switches protection from the old URL to the new one and rebuilds its WORM object.</p>
+                    <p>Select <strong>Benji armed</strong> to pause the rule. Pausing keeps the rule but stops applying it. <strong>Remove</strong> deletes the rule.</p>
+                </div>
+            </details>
+            <div class="benji-wire-form">
+                <label>
+                    Collector URL
+                    <input id="benjiEndpointUrl" type="url" aria-label="Collector URL" placeholder="https://collector.example/events">
+                </label>
+                <label>
+                    Collector name <span class="small">identified when known</span>
+                    <input id="benjiEndpointLabel" type="text" aria-label="Collector name" placeholder="PrivateNESS identifies known collectors">
+                </label>
+                <button id="benjiEndpointAdd" class="primary" type="button" aria-describedby="benjiTermsHelp" title="Save and activate a rule for this exact URL. No traffic is created.">Wire Benji</button>
+                <span class="small benji-url-scope">Paste any HTTP(S) collector URL, or pick one from real activity. It does not need to be blocked. Query parameters are discarded so private identifiers are not saved.</span>
+                <div id="collectorIdentity" class="collector-identity" role="status" aria-live="polite" hidden></div>
+            </div>
+            <h3 class="counterplay-heading">Choose what the collector gets</h3>
+            <div id="counterplayPicker" class="counterplay-picker" role="group" aria-label="Counterplay">
+                <button class="counterplay-option" type="button" data-counterplay="full" aria-pressed="true"><strong>Full counterplay</strong><span>Transform every supported identity, location, organization, reputation, and URL signal.</span></button>
+                <button class="counterplay-option" type="button" data-counterplay="identity" aria-pressed="false"><strong>Identity shuffle</strong><span>Change device, browser, direct identifiers, and geography while leaving business context alone.</span></button>
+                <button class="counterplay-option" type="button" data-counterplay="trail" aria-pressed="false"><strong>Trail diversion</strong><span>Change private URLs, geography, organizations, and reputation signals while leaving device fields alone.</span></button>
+            </div>
+            <div id="counterplayImpact" class="counterplay-impact">This collector will receive a broad transformed profile wherever its existing payload has supported fields.</div>
+            <details class="counterplay-tuning" id="counterplayTuning">
+              <summary>Tune the details</summary>
+              <div class="counterplay-tuning-body">
+            <div class="benji-poisoning-controls">
+                <label><input id="benjiPoisonScreenGeometry" type="checkbox" checked> Screen geometry</label>
+                <label><input id="benjiPoisonBrowserIdentity" type="checkbox" checked> Browser identity</label>
+                <label><input id="benjiPoisonDirectIdentifiers" type="checkbox" checked> Direct identifiers</label>
+                <label><input id="benjiPoisonPrivateUrls" type="checkbox" checked> Private URLs</label>
+                <label><input id="benjiPoisonGeography" type="checkbox" checked> Geography</label>
+                <label><input id="benjiPoisonOrganizations" type="checkbox" checked> Organizations</label>
+                <label><input id="benjiPoisonReputation" type="checkbox" checked> Reputation scores</label>
+                <label class="poisoning-value">
+                    URL value shown inside poisoned data
+                    <input id="benjiPoisonReplacementUrl" type="url" spellcheck="false">
+                    <span class="small">This changes recognized URL fields inside the data. To change which network URL Benji watches, use <strong>Edit wiring</strong> on the armed Benji below.</span>
+                </label>
+                <label class="poisoning-value">
+                    Custom words for this collector
+                    <input id="benjiPoisonOrganizationNames" type="text" spellcheck="false" placeholder="One exact replacement, or a comma-separated rotation">
+                    <span class="small">Applied only when this Benji's exact URL matches, and only to recognized brand, organization, or vendor fields already present in its data.</span>
+                </label>
+            </div>
+              </div>
+            </details>
+            <div id="benjiEndpointStatus" class="small" role="status" aria-live="polite" style="margin-top:8px"></div>
+            <div id="benjiEndpointEmpty" class="small" style="margin-top:14px">No URLs armed yet. Open Recent activity to choose a real URL, or enter one above.</div>
+            <div id="benjiEndpointMap" class="benji-endpoint-map"></div>
+
+            <details class="worm-workshop" id="wormWorkshop">
+              <summary>WORM workshop <span class="worm-workshop-summary">Share and load Benji recipes with Emercoin</span></summary>
+              <div class="worm-workshop-content">
+            <div class="worm-controls">
+                <label>
+                    Local Emercoin Core RPC
+                    <input id="emercoinLocalRpcUrl" type="url" value="http://127.0.0.1:6662/" spellcheck="false">
+                </label>
+                <label>
+                    RPC user
+                    <input id="emercoinLocalRpcUser" type="text" autocomplete="username" spellcheck="false">
+                </label>
+                <label>
+                    RPC password
+                    <input id="emercoinLocalRpcPassword" type="password" autocomplete="current-password">
+                </label>
+                <div class="worm-actions">
+                    <button id="emercoinSaveConnection" class="secondary" type="button">Save connection</button>
+                    <span id="emercoinPasswordState" class="small"></span>
+                </div>
+                <label>
+                    EmerAPI fallback
+                    <input id="emercoinPublicFallbackUrl" type="url" value="https://emerapi.info/graphql" spellcheck="false">
+                </label>
+                <label class="worm-fallback"><input id="emercoinPublicFallbackEnabled" type="checkbox" checked> Use fallback when local Core is unavailable</label>
+                <label>
+                    NVS name or prefix
+                    <input id="wormNvsName" type="text" value="worm:" spellcheck="false">
+                    <span class="small">Use an exact <code>worm:</code> name to resolve one object, or a partial <code>worm:</code> prefix to list matching objects.</span>
+                </label>
+                <div class="worm-actions">
+                    <button id="wormResolveRecord" class="primary" type="button">Resolve exact name</button>
+                    <button id="wormListRecords" class="secondary" type="button">List records</button>
+                </div>
+            </div>
+            <div id="wormStatus" class="small" role="status" aria-live="polite" style="margin-top:10px"></div>
+            <div id="wormResults" class="worm-results"></div>
+            <div class="worm-template-bar">
+                <strong>WORM endpoint object example</strong>
+                <div class="worm-actions">
+                    <button id="wormCopyTemplate" class="secondary" type="button">Copy</button>
+                    <button id="wormDownloadTemplate" class="secondary" type="button">Download</button>
+                </div>
+            </div>
+            <div class="small" style="margin:8px 0 10px;color:var(--muted);line-height:1.55">
+                Store the XML as the value of an Emercoin NVS name beginning with <code>worm:</code>. Every generated, resolved, copied, downloaded, or wired object must pass the WORM Benji XML schema. Each <code>node</code> identifies one exact network URL. Resolved objects are shown for inspection and never wired automatically. <a href="worm-benji.xsd" download>Download schema</a>.
+            </div>
+            <textarea id="wormTemplate" class="worm-template" readonly aria-label="WORM endpoint template"></textarea>
+            <div id="wormValidationStatus" class="worm-validation" role="status" aria-live="polite">Validating WORM XML...</div>
+            <section id="wormPublishPanel" class="worm-publish" aria-labelledby="wormPublishHeading">
+              <h3 id="wormPublishHeading">Publish a verified WORM to Emercoin NVS</h3>
+              <div class="small" style="color:var(--muted);line-height:1.55">
+                Uses only your configured local Emercoin Core wallet. The public fallback can read but can never publish. The NVS name, exact endpoint URL, and complete WORM XML become public blockchain data. Publishing spends the wallet's Emercoin NVS fee and cannot be undone like a local edit.
+              </div>
+              <div class="worm-publish-grid">
+                <label>
+                  Armed Benji object
+                  <select id="wormPublishBinding" aria-label="Armed Benji WORM object"></select>
+                  <code id="wormPublishSelectedUrl" class="worm-publish-selected-url"></code>
+                </label>
+                <label>
+                  Exact NVS record name
+                  <input id="wormPublishName" type="text" spellcheck="false" placeholder="worm:privateness-benji:collector-name">
+                </label>
+                <label>
+                  Initial lease / days to add
+                  <input id="wormPublishDays" type="number" min="1" max="9999" step="1" value="365">
+                </label>
+                <button id="wormPublishPrepare" class="secondary" type="button">Prepare write</button>
+              </div>
+              <div id="wormPublishStatus" class="small" role="status" aria-live="polite" style="margin-top:9px"></div>
+              <div id="wormPublishPreview" class="worm-publish-preview" hidden>
+                <strong id="wormPublishOperation">Write not prepared</strong>
+                <div class="worm-publish-facts">
+                  <div class="worm-publish-fact"><span>NVS name</span><code id="wormPublishPreviewName"></code></div>
+                  <div class="worm-publish-fact"><span>Canonical XML</span><strong id="wormPublishPreviewBytes"></strong></div>
+                  <div class="worm-publish-fact"><span id="wormPublishPreviewDaysLabel">Lease</span><strong id="wormPublishPreviewDays"></strong></div>
+                  <div class="worm-publish-fact"><span>SHA-256</span><code id="wormPublishPreviewHash"></code></div>
+                </div>
+                <div class="small">The XML shown above is the exact value frozen for this transaction. PrivateNESS will validate and compare it with the armed Benji again immediately before writing.</div>
+                <div class="worm-confirm">
+                  <label>
+                    Type PUBLISH to authorize the on-chain fee
+                    <input id="wormPublishConfirmation" type="text" autocomplete="off" spellcheck="false">
+                  </label>
+                  <button id="wormPublishCommit" type="button" disabled>Publish on chain</button>
+                </div>
+              </div>
+              <div id="wormPublishResult" role="status" aria-live="polite" style="margin-top:10px"></div>
+            </section>
+              </div>
+            </details>
+        </fieldset>
+
+          </div>
+        </details>
+
+        <details class="disclosure" id="deletionDesk">
+          <summary>Deletion desk <span id="deletionDeskSummary" class="disclosure-summary-note">Know who collects. Take the next step.</span></summary>
+          <div class="disclosure-content">
+            <fieldset class="card">
+              <legend>Collector directory</legend>
+              <div class="small" style="margin-bottom:12px;color:var(--muted);line-height:1.55">
+                PrivateNESS matches known network domains to a bundled, evidence-backed directory. Open an official privacy route, then track your progress locally. No request or personal detail is sent to PrivateNESS. An observed domain proves a network destination, not what the company retained or whether a legal deletion right applies.
+              </div>
+              <section id="cleanupPacketBuilder" class="cleanup-packet-builder" aria-labelledby="cleanupPacketHeading" hidden>
+                <div class="cleanup-packet-heading">
+                  <div>
+                    <h3 id="cleanupPacketHeading">Prepare a cleanup packet</h3>
+                    <div id="cleanupPacketCollector" class="small"></div>
+                  </div>
+                  <button id="cleanupPacketClose" class="secondary" type="button" aria-label="Close cleanup packet builder">Close</button>
+                </div>
+                <div class="small" style="margin-bottom:12px;line-height:1.55">
+                  Use independent references the collector already knows. PrivateNESS does not add your name, browser identity, account, or any link back to you. The packet asks for inaccurate or unwanted records to be removed, suppressed, or corrected; it does not make a claim about who created the reference.
+                </div>
+                <div class="cleanup-packet-grid">
+                  <label>
+                    Cleanup action
+                    <select id="cleanupPacketAction">
+                      <option value="suppression">Stop using these records</option>
+                      <option value="removal">Remove these records</option>
+                      <option value="correction">Correct these records</option>
+                    </select>
+                  </label>
+                  <label>
+                    Reference type
+                    <select id="cleanupPacketReferenceType">
+                      <option value="record_id">Record ID</option>
+                      <option value="account_id">Account ID</option>
+                      <option value="device_id">Device ID</option>
+                      <option value="email_hash">Email hash</option>
+                      <option value="other_id">Other collector ID</option>
+                    </select>
+                  </label>
+                  <label>
+                    Collector references, one per line
+                    <textarea id="cleanupPacketReferences" spellcheck="false" placeholder="Paste exact independent IDs here"></textarea>
+                  </label>
+                  <label class="cleanup-packet-wide">
+                    Factual note for the collector <span class="small">optional</span>
+                    <textarea id="cleanupPacketRequestText" maxlength="4000" placeholder="These records are inaccurate or unwanted. Please apply the selected action."></textarea>
+                  </label>
+                </div>
+                <div class="cleanup-packet-actions">
+                  <button id="cleanupPacketDownload" class="primary" type="button">Authorize and download packet</button>
+                  <button id="cleanupPacketCopy" class="secondary" type="button">Authorize and copy packet</button>
+                  <a class="button-link" href="cleanup-packet.schema.json" download="privateness-cleanup-packet.schema.json">Download schema</a>
+                  <span id="cleanupPacketStatus" class="small" role="status" aria-live="polite"></span>
+                </div>
+              </section>
+              <div class="collector-directory-tools">
+                <label>
+                  Find a collector
+                  <input id="collectorDirectorySearch" type="search" placeholder="Organization, product, or complete domain" autocomplete="off">
+                </label>
+                <button id="collectorShowArmed" class="secondary" type="button" aria-pressed="false">Show armed first</button>
+                <a class="button-link" href="collector-catalog.json" download="privateness-collector-catalog.json">Download directory</a>
+                <button id="collectorClearCases" class="secondary" type="button">Clear case history</button>
+              </div>
+              <div id="collectorDirectoryStatus" class="small" role="status" aria-live="polite"></div>
+              <div id="collectorDirectory" class="collector-directory"></div>
+            </fieldset>
+          </div>
+        </details>
+
+        <details class="disclosure" id="advancedTools">
+          <summary>Technical workshop <span class="disclosure-summary-note">WORM, diagnostics, exceptions, and browser controls</span></summary>
+          <div class="disclosure-content" id="technicalWorkshopContent">
+            <div class="advanced-intro">
+              <span class="small">These controls are optional. The defaults are suitable for normal use.</span>
+              <button id="auditToggle" class="toggle secondary" aria-pressed="false" title="Observe activity without changing requests">Diagnostics off</button>
+            </div>
 
         <!-- Wipe Browsing Data -->
         <fieldset class="card">
-            <legend>Wipe browsing data</legend>
+            <legend>Clear browser data</legend>
             <div class="small" style="margin-bottom:10px;color:var(--muted)">Select what to erase and time range, then click Wipe. This affects the current browser profile.</div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:12px">
               <div>
@@ -477,14 +1104,14 @@
               </div>
             </div>
             <div class="row" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-              <button id="wd_wipe" class="primary">Wipe now</button>
+              <button id="wd_wipe" class="primary">Clear selected data</button>
               <span id="wd_status" class="small"></span>
             </div>
         </fieldset>
 
         <!-- Allow/Block Lists (consolidated) -->
         <fieldset class="card">
-          <legend>Allow/Block Lists</legend>
+          <legend>Site exceptions</legend>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px">
                 <!-- Whitelist -->
                 <div>
@@ -528,14 +1155,22 @@
     <div id="previewModal" class="modal" aria-hidden="true" role="dialog">
       <div class="modal-card">
         <div class="modal-head">
-          <strong>Poisoned payload</strong>
+          <strong>Proof: what the collector got</strong>
           <div id="previewMeta" class="small" style="margin-left:auto;color:var(--muted)"></div>
-          <button id="previewCopy" class="secondary" title="Copy preview to clipboard" style="margin-left:10px">Copy</button>
+          <button id="previewCopy" class="secondary" title="Copy the exact data handed to the network API" style="margin-left:10px">Copy delivered data</button>
           <button id="previewClose" style="margin-left:10px">Close</button>
         </div>
         <div class="modal-body">
-          <div class="small" style="margin-bottom:8px;color:var(--muted)">A short preview of the payload sent after poisoning:</div>
-          <pre id="previewBody"></pre>
+          <div class="payload-comparison">
+            <section>
+              <h3>Before: what it tried to collect</h3>
+              <pre id="previewBefore"></pre>
+            </section>
+            <section>
+              <h3>After: what left the browser</h3>
+              <pre id="previewAfter"></pre>
+            </section>
+          </div>
         </div>
       </div>
     </div>
@@ -545,24 +1180,24 @@
       <div class="modal-card">
         <div class="beta-warning">
           ⚠️ <strong>BETA - Experimental Feature</strong><br>
-          Data poisoning is experimental. Results may vary across sites and tracking methods.
+          Browser data poisoning is experimental. Results vary across sites and tracking methods.
         </div>
         
         <div class="help-section">
           <h4>📖 How Data Poisoning Works</h4>
-          <p>This extension detects tracking requests and injects synthetic data to resist behavioral analysis:</p>
+          <p>This extension detects tracking requests and rewrites selected fields into deterministic cohort-shaped values:</p>
           <ul>
-            <li><strong>Detection Patterns:</strong> Customizable schemas in <code>schemas/adultPersona.js</code></li>
-            <li><strong>Synthetic Data:</strong> Generated using master password + domain for consistency</li>
-            <li><strong>Reproducible:</strong> Same master password produces identical data per site</li>
+            <li><strong>Detection Patterns:</strong> One audited transformation pipeline in <code>injector.js</code></li>
+            <li><strong>Cohort-shaped data:</strong> Generated from master password + top-level site + tracker origin</li>
+            <li><strong>Reproducible:</strong> Same seed partition produces identical shaped values per site/tracker pair</li>
             <li><strong>File Logging:</strong> Export/import logs for cloning poisoning behavior</li>
           </ul>
           
           <h4>🔑 Master Password Usage</h4>
-          <p>The master password combines with each domain to generate unique, consistent synthetic data:</p>
+          <p>The master password combines with each top-level site and tracker origin to generate stable cohort values:</p>
           <ul>
-            <li><strong>Consistency:</strong> Same password = same synthetic data per site</li>
-            <li><strong>Uniqueness:</strong> Different domains get different synthetic profiles</li>
+            <li><strong>Consistency:</strong> Same password = same cohort-shaped data per partition</li>
+            <li><strong>Uniqueness:</strong> Different trackers and sites get different shaped profiles</li>
             <li><strong>Cloning:</strong> Share password + logs to replicate exact poisoning behavior</li>
             <li><strong>Security:</strong> Password never leaves your device</li>
           </ul>
@@ -583,24 +1218,24 @@
       <div class="modal-card">
         <div class="beta-warning">
           ⚠️ <strong>BETA - Experimental Feature</strong><br>
-          Data poisoning is experimental. Results may vary across sites and tracking methods.
+          Browser data poisoning is experimental. Results vary across sites and tracking methods.
         </div>
         
         <div class="help-section">
           <h4>📖 How Data Poisoning Works</h4>
-          <p>This extension detects tracking requests and injects synthetic data to resist behavioral analysis:</p>
+          <p>This extension detects tracking requests and rewrites selected fields into deterministic cohort-shaped values:</p>
           <ul>
-            <li><strong>Detection Patterns:</strong> Customizable schemas in <code>schemas/adultPersona.js</code></li>
-            <li><strong>Synthetic Data:</strong> Generated using master password + domain for consistency</li>
-            <li><strong>Reproducible:</strong> Same master password produces identical data per site</li>
+            <li><strong>Detection Patterns:</strong> One audited transformation pipeline in <code>injector.js</code></li>
+            <li><strong>Cohort-shaped data:</strong> Generated from master password + top-level site + tracker origin</li>
+            <li><strong>Reproducible:</strong> Same seed partition produces identical shaped values per site/tracker pair</li>
             <li><strong>File Logging:</strong> Export/import logs for cloning poisoning behavior</li>
           </ul>
           
           <h4>🔑 Master Password Usage</h4>
-          <p>The master password combines with each domain to generate unique, consistent synthetic data:</p>
+          <p>The master password combines with each top-level site and tracker origin to generate stable cohort values:</p>
           <ul>
-            <li><strong>Consistency:</strong> Same password = same synthetic data per site</li>
-            <li><strong>Uniqueness:</strong> Different domains get different synthetic profiles</li>
+            <li><strong>Consistency:</strong> Same password = same cohort-shaped data per partition</li>
+            <li><strong>Uniqueness:</strong> Different trackers and sites get different shaped profiles</li>
             <li><strong>Cloning:</strong> Share password + logs to replicate exact poisoning behavior</li>
             <li><strong>Security:</strong> Password never leaves your device</li>
           </ul>
@@ -616,69 +1251,64 @@
       </div>
     </div>
 
-        <fieldset class="card">
-            <legend>Data Poisoning (Strict mode)</legend>
-            <div style="background:#2d1b0e;border:1px solid #8b4513;border-radius:8px;padding:8px 12px;margin-bottom:12px">
-                <div class="small" style="color:#ff9500;font-weight:bold">⚠️ BETA-EXPERIMENTAL</div>
-                <div class="small" style="color:#ffb366;margin-top:4px">Advanced features below are experimental and may change. Use with caution in production environments.</div>
-            </div>
+        <fieldset class="card advanced-relocate">
+            <legend>Data transformation</legend>
+            <div class="small" style="margin-bottom:12px;color:var(--muted)">Active Data Poisoning changes selected tracking data. Compatible services are bypassed when exact browser behavior is required.</div>
             <div class="small" style="margin-bottom:12px;color:var(--muted)">
-                <strong>How it works:</strong> When trackers send requests, we intercept and replace their data with synthetic information using detection patterns (schemas). 
-                Each schema targets specific tracking services and generates consistent fake data per-origin to poison their datasets and resist behavioral analysis.
+                <strong>How it works:</strong> When trackers send requests through browser APIs, Strict mode rewrites selected telemetry fields into deterministic cohort-shaped values. 
+                Each schema targets specific tracking services so downstream models see noisy population-like signals instead of a stable individual.
             </div>
             
             <div style="background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:12px">
                 <div class="small" style="margin-bottom:8px"><strong>Built-in Detection Patterns:</strong></div>
                 <ul class="small" style="margin:0 0 8px 16px;color:var(--muted)">
                     <li><strong>YouTube QoE:</strong> Replaces video quality metrics with synthetic bandwidth/buffer data</li>
-                    <li><strong>Facebook Pixel:</strong> Generates fake user IDs and event data for Meta tracking</li>
+                    <li><strong>Facebook Pixel:</strong> Generates cohort-shaped user IDs and event data for Meta tracking</li>
                     <li><strong>TikTok Pixel:</strong> Injects synthetic device/location data for ByteDance analytics</li>
                     <li><strong>Generic Analytics:</strong> Handles Google Analytics, Mixpanel, Segment, Hotjar, FullStory</li>
                 </ul>
                 <div class="small" style="color:var(--accent)">
-                    💡 <strong>User-configurable:</strong> You can modify detection patterns by editing <code>schemas/adultPersona.js</code> 
-                    to add new services, change synthetic data, or adjust targeting rules.
+                    <strong>Runtime source:</strong> All schema-specific and recursive transformations are applied by <code>injector.js</code>.
                 </div>
             </div>
 
             <div class="form-group">
                 <label for="masterPassword">Master Password (optional):</label>
-                <input type="password" id="masterPassword" placeholder="Leave empty for random seeding">
+                <input type="password" id="masterPassword" aria-label="Master password">
                 <div class="button-group">
                     <button type="button" id="saveMasterPassword">Save</button>
                     <button type="button" id="clearMasterPassword">Clear</button>
                 </div>
-                <small class="help-text">💡 Use a master password to generate consistent synthetic data across sessions. Same password + domain = same fake profile.</small>
+                <small class="help-text">Use a master password for reproducible cohort shaping. Same password + top-level site + tracker origin = same shaped profile.</small>
             </div>
 
             <div class="small" style="margin-bottom:8px"><strong>Payload Options:</strong></div>
             <label><input type="checkbox" id="poisonIncludeRid" checked> Include synthetic request ID (rid)</label>
             <label><input type="checkbox" id="poisonIncludeJitter" checked> Include timing jitter</label>
-            <label><input type="checkbox" id="poisonIncludeFakePII"> Include synthetic PII hints (email/name/phone) in JSON payloads</label>
-            <label><input type="checkbox" id="poisonMemeBanner"> Enable "meme banner" (opt-in taunt marker in poisoned payloads)</label>
-            <label><input type="checkbox" id="enableFileLogging" checked> Enable file-based logging for reproducibility</label>
-            <div class="small" style="margin:10px 0 6px;color:var(--muted)">Custom defunct brand/company names to use when replacing brand/org/vendor fields in poisoned JSON (optional):</div>
+            <label><input type="checkbox" id="poisonIncludeSyntheticPII"> Include synthetic cohort PII hints (email/name/phone) in JSON payloads</label>
+            <label><input type="checkbox" id="poisonDebugMarker"> Enable debug marker in poisoned payloads</label>
+            <div class="wildcard-counterplay" aria-labelledby="wildcardCounterplayHeading">
+                <h3 id="wildcardCounterplayHeading">Tell them yourself</h3>
+                <p>Got strong feelings about the collectors? Put your own words directly into recognized brand, organization, and vendor fields. One entry is used exactly; several entries become a deterministic rotation.</p>
+                <p><strong>Wildcard counterplay:</strong> this list applies wherever Active Data Poisoning finds compatible fields. Your replacement text is unrestricted, but PrivateNESS does not invent new fields or alter unrelated data.</p>
+                <div class="wildcard-scope">
+                    <span><strong>One collector only?</strong> Aim the same kind of custom response with Benji wiring.</span>
+                    <button id="defunctAimBenji" class="secondary" type="button">Aim at one collector</button>
+                </div>
+            </div>
+            <label for="defunctInput" class="small"><strong>Wildcard replacement text</strong></label>
             <div class="row" style="gap:8px; align-items:center; margin-bottom:6px;">
-                <input id="defunctInput" type="text" placeholder="Add a defunct brand (e.g., Nortel)" style="flex:1; padding:6px 8px;">
-                <button id="defunctAdd" class="secondary">Add</button>
+                <input id="defunctInput" type="text" aria-label="Wildcard replacement text" placeholder="Type exactly what their field should say" style="flex:1; padding:6px 8px;">
+                <button id="defunctAdd" class="secondary">Add wildcard</button>
             </div>
             <ul id="defunctList" class="small" style="margin-left:18px"></ul>
-            <div id="defunctEmpty" class="small" style="color:var(--muted);">No custom names. Built‑in defaults will be used.</div>
+            <div id="defunctEmpty" class="small" style="color:var(--muted);">No custom wildcard text. Built-in replacement names will be used.</div>
             
-            <div class="small" style="margin:16px 0 8px;border-top:1px solid var(--border);padding-top:12px"><strong>Logging & Export:</strong></div>
-            <div class="row" style="gap:8px;margin-bottom:8px">
-                <button id="exportLogs" class="secondary">Export Logs</button>
-                <button id="importLogs" class="secondary">Import Logs</button>
-                <button id="clearLogs" class="secondary">Clear Logs</button>
-                <button id="viewLogStats" class="secondary">View Stats</button>
-            </div>
-            <input type="file" id="importFile" accept=".json" style="display:none">
-            <div id="logStats" class="small" style="color:var(--muted);margin-top:8px"></div>
         </fieldset>
 
         <!-- Modules moved after Poisoning options -->
-        <fieldset class="card">
-            <legend>Modules</legend>
+        <fieldset class="card advanced-relocate">
+            <legend>Protection components</legend>
             <label><input type="checkbox" id="canvasNoise" checked> Canvas noise <span class="info" data-tip="Websites draw hidden images on a canvas to ID your device. We add tiny random noise so that picture isn’t the same every time.">i</span></label>
             <label><input type="checkbox" id="audioNoise" checked> Audio noise <span class="info" data-tip="Audio chips have small quirks that can fingerprint you. We add tiny randomness to audio data so it can’t track you.">i</span></label>
             <label><input type="checkbox" id="webglNoise" checked> WebGL noise & vendor clamp <span class="info" data-tip="WebGL can reveal your exact graphics card. We show a generic value and add tiny noise to block hardware fingerprinting.">i</span></label>
@@ -687,8 +1317,9 @@
             <label><input type="checkbox" id="storageHygiene" checked> Storage hygiene (block common tracker keys) <span class="info" data-tip="Blocks known tracker IDs (like _ga, fbp) from being saved or read in localStorage/sessionStorage.">i</span></label>
             <label><input type="checkbox" id="blockBeacons" checked> Block analytics beacons <span class="info" data-tip="Stops or replaces silent tracking pings (sendBeacon, fetch, XHR, WebSocket) to analytics servers.">i</span></label>
         </fieldset>
+          </div>
+        </details>
 
-        <script src="logging.js"></script>
         <script src="options.js"></script>
         <hr />
         <footer class="small" style="margin-top:12px;opacity:.9; position:relative">
@@ -697,6 +1328,10 @@
             <a id="ppLink" href="privacy.html" download rel="noreferrer noopener">Download Privacy Policy (HTML)</a>
             <div id="ppPreview" role="tooltip" style="display:none; position:fixed; max-width:460px; background:#0f1418; color:#e6ebf1; border:1px solid #1f2630; border-radius:10px; padding:10px 12px; font-size:12px; box-shadow:0 6px 30px rgba(0,0,0,.4); z-index:9999"></div>
         </footer>
+        <div id="benjiToast" class="benji-toast" role="status" aria-live="polite" aria-atomic="true">
+            <strong id="benjiToastTitle">Protection armed</strong>
+            <span id="benjiToastMessage"></span>
+        </div>
     </div>
 </body>
 

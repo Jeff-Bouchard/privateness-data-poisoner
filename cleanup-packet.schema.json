@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ness.cx/schemas/privateness-cleanup-packet-v1.json",
+  "title": "PrivateNESS cleanup MCP handoff packet",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "tool", "arguments", "collector"],
+  "properties": {
+    "format": { "const": "privateness-cleanup-packet-v1" },
+    "tool": { "const": "cleanup_prepare" },
+    "arguments": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["collector_id", "action", "records", "request_text", "confirmation"],
+      "properties": {
+        "collector_id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{1,63}$" },
+        "action": { "enum": ["removal", "suppression", "correction"] },
+        "records": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 25,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["reference_type", "reference"],
+            "properties": {
+              "reference_type": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{1,31}$" },
+              "reference": { "type": "string", "minLength": 3, "maxLength": 512 }
+            }
+          }
+        },
+        "request_text": { "type": "string", "maxLength": 4000 },
+        "confirmation": { "const": "I AUTHORIZE THIS CLEANUP REQUEST" }
+      }
+    },
+    "collector": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["organization", "product", "official_route", "catalog_checked"],
+      "properties": {
+        "organization": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "product": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "official_route": { "type": "string", "format": "uri", "pattern": "^https://" },
+        "catalog_checked": { "type": "string", "minLength": 1, "maxLength": 40 }
+      }
+    }
+  }
+}

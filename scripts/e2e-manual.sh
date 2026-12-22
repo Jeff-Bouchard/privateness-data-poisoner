@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Privateness.network Data Poisoner: Active Warfare MV3 — Manual E2E routine runner (Git Bash)
+# PrivateNESS Attribution Resistance - Manual E2E routine runner (Git Bash)
 # This script does not automate the browser; it prints a deterministic checklist and can open helper URLs.
 # Usage:
 #   ./scripts/e2e-manual.sh [--browser brave|chrome] [--profile DIR] [--ext PATH]
@@ -226,10 +226,10 @@ CHECKPOINT 1 (Options defaults + persistence)
 - Open the Options page (the extension card has an 'Options' link).
 - Assert:
   - Mode default is: Strict + Data Poisoning
-  - poisonConfig defaults exist (RID/jitter enabled; fake PII disabled; meme banner disabled)
-- Enable Meme banner, Save/Apply
+  - poisonConfig defaults exist (RID/jitter enabled; synthetic cohort PII disabled; debug marker disabled)
+- Enable debug marker, Save/Apply
 - Reload Options page
-- Assert Meme banner stays enabled
+- Assert debug marker stays enabled
 EOF
 pause "Confirm Options defaults/persistence verified"
 
@@ -266,13 +266,13 @@ From Options 'Recent threats' (or Live if preview is shown there):
 URL-encoded payloads:
 - rid, j
 - funnel, ab, cv, sid, src
-- poise_banner (if Meme banner enabled)
+- poise_debug_marker (if debug marker enabled)
 
 JSON payloads:
 - meta.poise_ts, meta.poise_rid
 - meta.poise_noise
 - meta.poise_funnel
-- meta.poise_banner (if Meme banner enabled)
+- meta.poise_debug_marker (if debug marker enabled)
 EOF
 pause "Confirm payload markers verified"
 

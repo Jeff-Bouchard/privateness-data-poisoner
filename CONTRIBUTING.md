@@ -25,11 +25,11 @@ Use this checklist to validate end-to-end behavior after changes (MV3 SW + conte
 - Open the Options page (opens in a tab via `options_ui`).
 - Assert:
   - Mode default is **Strict + Data Poisoning**.
-  - `poisonConfig` defaults exist (RID/jitter enabled, fake PII disabled, meme banner disabled).
-- Toggle “Meme banner” on, Save/Apply.
+  - `poisonConfig` defaults exist (RID/jitter enabled, synthetic cohort PII disabled, debug marker disabled).
+- Toggle debug marker on, Save/Apply.
 - Reload the Options page.
 - Assert:
-  - “Meme banner” remains enabled (persisted).
+  - Debug marker remains enabled (persisted).
 
 ### 2) Live Log tab and event stream
 
@@ -61,7 +61,7 @@ Assert in Live Log:
 - Assert the poisoned payload contains the expected synthetic markers:
   - URL-encoded payloads: keys such as `rid`, `j`, and funnel fields (`funnel`, `ab`, `cv`, `sid`, `src`).
   - JSON payloads: `meta.poise_ts`, `meta.poise_rid`, `meta.poise_noise`, `meta.poise_funnel`.
-  - If Meme banner is enabled: `poise_banner` (form) or `meta.poise_banner` (json).
+  - If debug marker is enabled: `poise_debug_marker` (form) or `meta.poise_debug_marker` (json).
 
 ### 5) Audit mode non-mutation sanity check
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Privateness.network Data Poisoner: Active Warfare MV3 — Brave loader (Git Bash / POSIX sh compatible)
+# PrivateNESS Attribution Resistance - Brave loader (Git Bash / POSIX sh compatible)
 # - Temporarily loads unpacked extension into Brave via --load-extension
 # - Optional: creates a .bat launcher on Desktop (no PowerShell required)
 # - Does not modify Brave settings or install permanently
@@ -7,7 +7,7 @@
 # Usage:
 #   ./scripts/install-brave.sh [-e EXT_PATH] [-p PROFILE_DIR] [--create-shortcut] [--shortcut-name NAME]
 # Example:
-#   ./scripts/install-brave.sh -e "$(pwd)" --create-shortcut --shortcut-name "Brave - Data Poisoner: Active Warfare"
+#   ./scripts/install-brave.sh -e "$(pwd)" --create-shortcut --shortcut-name "Brave - Attribution Resistance"
 
 set -euo pipefail
 
@@ -15,7 +15,7 @@ set -euo pipefail
 EXT_PATH="$(cd "$(dirname "$0")/.." && pwd)"
 PROFILE_DIR="Default"
 CREATE_SHORTCUT=0
-SHORTCUT_NAME="Brave - Data Poisoner: Active Warfare"
+SHORTCUT_NAME="Brave - Attribution Resistance"
 
 is_windows() {
   case "$(uname -s 2>/dev/null || echo '')" in
