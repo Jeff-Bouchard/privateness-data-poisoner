@@ -93,12 +93,12 @@ const profilePath = fs.mkdtempSync(path.join(os.tmpdir(), 'privateness-worm-veri
     await options.locator('#benjiTermsHelp > summary').click();
     await options.locator('#wormWorkshop > summary').click();
     assert.match(await options.locator('#wormValidationStatus').textContent(), /Valid WORM Benji XML v1/);
-    const screenshotPath = path.resolve(__dirname, '..', '..', '..', 'outputs', 'privateness-0.18.0-technical-workshop.png');
+    const screenshotPath = path.join(profilePath, 'screenshots', 'privateness-0.18.0-technical-workshop.png');
     await options.locator('#advancedTools').screenshot({ path: screenshotPath });
     await options.setViewportSize({ width: 390, height: 900 });
     const mobileOverflow = await options.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(mobileOverflow <= 1, `Mobile layout overflows by ${mobileOverflow}px`);
-    const mobileScreenshotPath = path.resolve(__dirname, '..', '..', '..', 'outputs', 'privateness-0.18.0-technical-workshop-mobile.png');
+    const mobileScreenshotPath = path.join(profilePath, 'screenshots', 'privateness-0.18.0-technical-workshop-mobile.png');
     await options.locator('#advancedTools').screenshot({ path: mobileScreenshotPath });
 
     console.log(JSON.stringify({

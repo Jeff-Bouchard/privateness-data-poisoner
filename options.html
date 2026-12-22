@@ -75,6 +75,7 @@
         .app-mark { width:36px; height:36px; border-radius:6px; border:1px solid var(--border); background:#0e1418; }
         .protection-overview { display:grid; grid-template-columns:minmax(240px,.75fr) minmax(320px,1.25fr); gap:28px; align-items:center; }
         .logging-status { display:flex; align-items:center; gap:14px; margin:0 0 14px; padding:13px 16px; border:1px solid var(--border-strong); border-left:4px solid var(--muted); border-radius:8px; background:#10161a; }
+        #activityFeedback:empty { display:none; }
         .logging-status.on { border-left-color:var(--ok); }
         .logging-status-copy { min-width:220px; flex:1 1 auto; }
         .logging-status-title { display:block; margin-bottom:3px; font-size:14px; font-weight:700; }
@@ -753,11 +754,13 @@
             </div>
         </div>
 
+        <p id="protectionReload" role="status" hidden>Reload open pages to restore their original browser settings.</p>
         <section id="activityLoggingStatus" class="logging-status" aria-live="polite">
             <div class="logging-status-copy">
                 <strong id="loggingStatusTitle" class="logging-status-title">Activity logging is off</strong>
-                <div id="loggingStatusDetail" class="logging-status-detail">No URLs, events, payload comparisons, or activity counters are retained.</div>
+                <div id="loggingStatusDetail" class="logging-status-detail">No activity history is kept. Comparisons can contain private details.</div>
             </div>
+            <span class="small" id="activityFeedback" role="status"></span>
             <div id="loggingActions" class="logging-status-actions" hidden>
                 <button id="viewActivityLogs" class="secondary" type="button">View logs</button>
                 <button id="clearActivityLogs" class="secondary" type="button">Clear logs</button>
@@ -771,19 +774,17 @@
           <div class="disclosure-content">
         <fieldset class="card">
             <legend>Protection activity</legend>
-            <div id="loggingOffNotice" class="logging-off-notice">Activity logging is off. PrivateNESS protects you without keeping an activity history. Turn it on from the Logging bar above only when you want a local record.</div>
+            <div id="loggingOffNotice" class="logging-off-notice">Logging is off. Turn it on above to see new events and compare changes.</div>
             <div id="loggedActivityContent" hidden>
             <div class="row" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
                 <div class="small" style="flex:1 1 auto">
-                    Requests protected: <strong id="threats">0</strong>
+                    Recorded events: <strong id="threats">0</strong>
                     <span class="small" id="threatsScopeLabel" style="margin-left:8px;color:var(--muted)"></span>
                 </div>
                 <button id="threatScope" class="secondary" title="Toggle threats scope (Global / This tab)" style="padding:6px 10px">Scope: Global</button>
                 <button id="resetThreats" class="secondary" title="Reset counter and erase local event logs" style="padding:6px 10px">Reset</button>
                 <button id="seeAsTab" class="secondary" title="Open Live log in a new tab" style="padding:6px 10px">Live log (tab)</button>
-                <button id="exportConfig" class="secondary" title="Export configuration as JSON" style="padding:6px 10px">Export</button>
-                <button id="importConfig" class="secondary" title="Import configuration from JSON" style="padding:6px 10px">Import</button>
-                <input id="configImportFile" type="file" accept="application/json,.json" hidden aria-label="Configuration JSON file">
+
             </div>
             <div class="small hint">Reset sets the counter back to 0 and clears persisted logs and recent in-memory events.</div>
             <div class="row" id="logsEmpty" class="small" style="color:var(--muted)">No events yet.</div>
@@ -813,7 +814,7 @@
             <div class="benji-purpose">
                 <div>
                     <h2>They take data. You choose what they get.</h2>
-                    <p>Pick a collector and arm a counterplay. When that URL calls again, Benji transforms supported data before the browser sends it. Then PrivateNESS shows the exact before and after as proof.</p>
+                    <p>Pick a collector and arm a counterplay. When that URL calls again, Benji transforms supported data before the browser sends it. Turn on logging to compare changes here.</p>
                     <div class="benji-game-loop" aria-label="How to use Benji">
                         <span class="benji-game-step">Choose a collector</span>
                         <span class="benji-game-step">Choose its counterplay</span>
@@ -827,10 +828,10 @@
             </div>
             <div class="benji-scoreboard" aria-label="Benji results">
                 <div class="benji-score"><strong id="benjiArmedCount">0</strong><span id="benjiArmedLabel">collectors armed</span></div>
-                <div class="benji-score"><strong id="benjiProvedCount">0</strong><span id="benjiProvedLabel">counterplays delivered</span></div>
+                <div class="benji-score"><strong id="benjiProvedCount">0</strong><span id="benjiProvedLabel">requests changed</span></div>
                 <div class="benji-proof">
-                    <div id="benjiProofTrack" class="benji-proof-track" role="progressbar" aria-label="Armed URLs proved this session" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"><div id="benjiProofFill" class="benji-proof-fill"></div></div>
-                    <span class="benji-proof-note">This score moves only when a real matching request is transformed.</span>
+                    <div id="benjiProofTrack" class="benji-proof-track" role="progressbar" aria-label="Armed URLs with recorded changes" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"><div id="benjiProofFill" class="benji-proof-fill"></div></div>
+                    <span class="benji-proof-note">Turn on logging to compare changed requests.</span>
                 </div>
             </div>
             <details id="benjiTermsHelp" class="term-help">
@@ -1062,32 +1063,33 @@
           <div class="disclosure-content" id="technicalWorkshopContent">
             <div class="advanced-intro">
               <span class="small">These controls are optional. The defaults are suitable for normal use.</span>
-              <button id="auditToggle" class="toggle secondary" aria-pressed="false" title="Observe activity without changing requests">Diagnostics off</button>
+              <button id="auditToggle" class="toggle secondary" aria-pressed="false" title="Turn on local logging and observe requests without changing them">Diagnostics off</button>
             </div>
 
+        <fieldset class="card">
+            <legend>Protection settings file</legend>
+            <p class="small">Includes site lists, protection level and browser controls. Benji rules, logging choices, Suite and wallet settings stay on this device.</p>
+                <button id="exportConfig" class="secondary" title="Export configuration as JSON" style="padding:6px 10px">Export</button>
+                <button id="importConfig" class="secondary" title="Import configuration from JSON" style="padding:6px 10px">Import</button>
+                <input id="configImportFile" type="file" accept="application/json,.json" hidden aria-label="Configuration JSON file">
+        </fieldset>
         <!-- Wipe Browsing Data -->
         <fieldset class="card">
             <legend>Clear browser data</legend>
-            <div class="small" style="margin-bottom:10px;color:var(--muted)">Select what to erase and time range, then click Wipe. This affects the current browser profile.</div>
+            <div class="small" style="margin-bottom:10px;color:var(--muted)">Choose what to clear from this browser profile. You will review the selection before anything is erased.</div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:12px">
               <div>
                 <h3 style="margin:0 0 8px;font-size:14px;color:var(--text)">Data types</h3>
-                <label><input type="checkbox" id="wd_history" checked> History</label>
-                <label><input type="checkbox" id="wd_downloads" checked> Downloads</label>
-                <label><input type="checkbox" id="wd_cookies" checked> Cookies</label>
-                <label><input type="checkbox" id="wd_cache" checked> Cache</label>
-                <label><input type="checkbox" id="wd_cacheStorage" checked> CacheStorage</label>
-                <label><input type="checkbox" id="wd_localStorage" checked> LocalStorage</label>
-                <label><input type="checkbox" id="wd_indexedDB" checked> IndexedDB</label>
-                <label><input type="checkbox" id="wd_serviceWorkers" checked> ServiceWorkers</label>
-                <label><input type="checkbox" id="wd_webSQL"> WebSQL</label>
+                <label><input type="checkbox" id="wd_history"> History</label>
+                <label><input type="checkbox" id="wd_downloads"> Download history</label>
+                <label><input type="checkbox" id="wd_cookies"> Cookies</label>
+                <label><input type="checkbox" id="wd_cache"> Cache</label>
+                <label><input type="checkbox" id="wd_cacheStorage"> CacheStorage</label>
+                <label><input type="checkbox" id="wd_localStorage"> LocalStorage</label>
+                <label><input type="checkbox" id="wd_indexedDB"> IndexedDB</label>
+                <label><input type="checkbox" id="wd_serviceWorkers"> ServiceWorkers</label>
                 <label><input type="checkbox" id="wd_fileSystems"> FileSystems</label>
                 <label><input type="checkbox" id="wd_formData"> Form data</label>
-                <label><input type="checkbox" id="wd_passwords"> Passwords</label>
-                <label><input type="checkbox" id="wd_autofill"> Autofill</label>
-                <label><input type="checkbox" id="wd_siteSettings"> Site settings</label>
-                <label><input type="checkbox" id="wd_pluginData"> Plugin data</label>
-                <label><input type="checkbox" id="wd_appcache"> AppCache</label>
               </div>
               <div>
                 <h3 style="margin:0 0 8px;font-size:14px;color:var(--text)">Time range</h3>
@@ -1097,15 +1099,15 @@
                     <option value="day">Last 24 hours</option>
                     <option value="week">Last 7 days</option>
                     <option value="month">Last 30 days</option>
-                    <option value="all" selected>All time</option>
+                    <option value="all">All time</option>
                   </select>
                 </label>
-                <div class="small hint">All time starts from epoch (1970). Presets compute relative to now.</div>
+                <div class="small hint">Clearing cookies may sign you out. Download history does not include your files.</div>
               </div>
             </div>
             <div class="row" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
               <button id="wd_wipe" class="primary">Clear selected data</button>
-              <span id="wd_status" class="small"></span>
+              <span id="wd_status" role="status" class="small"></span>
             </div>
         </fieldset>
 
@@ -1147,27 +1149,28 @@
         
 
         <div class="row">
-            <button id="save" class="primary">Save</button>
+            <button id="save" class="primary">Save browser controls</button>
             <span id="status" class="small"></span>
         </div>
 
     <!-- Preview Modal -->
-    <div id="previewModal" class="modal" aria-hidden="true" role="dialog">
+    <div id="previewModal" aria-label="Request comparison" class="modal" aria-hidden="true" role="dialog">
       <div class="modal-card">
         <div class="modal-head">
-          <strong>Proof: what the collector got</strong>
+          <strong>Request comparison</strong>
           <div id="previewMeta" class="small" style="margin-left:auto;color:var(--muted)"></div>
-          <button id="previewCopy" class="secondary" title="Copy the exact data handed to the network API" style="margin-left:10px">Copy delivered data</button>
+          <button id="previewCopy" class="secondary" title="Copy the modified preview" style="margin-left:10px">Copy preview</button>
           <button id="previewClose" style="margin-left:10px">Close</button>
         </div>
         <div class="modal-body">
+          <p class="small">Local previews can include private details. Each shows up to 16,384 characters. A comparison cannot confirm that a server received the request.</p>
           <div class="payload-comparison">
             <section>
-              <h3>Before: what it tried to collect</h3>
+              <h3>Original request</h3>
               <pre id="previewBefore"></pre>
             </section>
             <section>
-              <h3>After: what left the browser</h3>
+              <h3>After changes</h3>
               <pre id="previewAfter"></pre>
             </section>
           </div>
@@ -1178,34 +1181,13 @@
     <!-- Whitelist Choice Modal -->
     <div id="wlModal" class="modal" aria-hidden="true" role="dialog">
       <div class="modal-card">
-        <div class="beta-warning">
-          ⚠️ <strong>BETA - Experimental Feature</strong><br>
-          Browser data poisoning is experimental. Results vary across sites and tracking methods.
-        </div>
-        
-        <div class="help-section">
-          <h4>📖 How Data Poisoning Works</h4>
-          <p>This extension detects tracking requests and rewrites selected fields into deterministic cohort-shaped values:</p>
-          <ul>
-            <li><strong>Detection Patterns:</strong> One audited transformation pipeline in <code>injector.js</code></li>
-            <li><strong>Cohort-shaped data:</strong> Generated from master password + top-level site + tracker origin</li>
-            <li><strong>Reproducible:</strong> Same seed partition produces identical shaped values per site/tracker pair</li>
-            <li><strong>File Logging:</strong> Export/import logs for cloning poisoning behavior</li>
-          </ul>
-          
-          <h4>🔑 Master Password Usage</h4>
-          <p>The master password combines with each top-level site and tracker origin to generate stable cohort values:</p>
-          <ul>
-            <li><strong>Consistency:</strong> Same password = same cohort-shaped data per partition</li>
-            <li><strong>Uniqueness:</strong> Different trackers and sites get different shaped profiles</li>
-            <li><strong>Cloning:</strong> Share password + logs to replicate exact poisoning behavior</li>
-            <li><strong>Security:</strong> Password never leaves your device</li>
-          </ul>
-        </div>
+        <div class="modal-head">
+          <strong>Allow this path and its subpaths?</strong>
+          <code id="wlMeta" style="overflow-wrap:anywhere"></code>
           <button id="wlClose" style="margin-left:10px">Close</button>
         </div>
         <div class="modal-body">
-          <div class="small" style="margin-bottom:10px;color:var(--muted)">Allow this pattern to bypass protection:</div>
+          <div class="small" style="margin-bottom:10px;color:var(--muted)">Requests matching this path can bypass protection.</div>
           <div style="display:flex;gap:10px;flex-wrap:wrap">
             <button id="wlPath" class="secondary">Allow pattern</button>
           </div>
@@ -1216,34 +1198,13 @@
     <!-- Blacklist Choice Modal -->
     <div id="blModal" class="modal" aria-hidden="true" role="dialog">
       <div class="modal-card">
-        <div class="beta-warning">
-          ⚠️ <strong>BETA - Experimental Feature</strong><br>
-          Browser data poisoning is experimental. Results vary across sites and tracking methods.
-        </div>
-        
-        <div class="help-section">
-          <h4>📖 How Data Poisoning Works</h4>
-          <p>This extension detects tracking requests and rewrites selected fields into deterministic cohort-shaped values:</p>
-          <ul>
-            <li><strong>Detection Patterns:</strong> One audited transformation pipeline in <code>injector.js</code></li>
-            <li><strong>Cohort-shaped data:</strong> Generated from master password + top-level site + tracker origin</li>
-            <li><strong>Reproducible:</strong> Same seed partition produces identical shaped values per site/tracker pair</li>
-            <li><strong>File Logging:</strong> Export/import logs for cloning poisoning behavior</li>
-          </ul>
-          
-          <h4>🔑 Master Password Usage</h4>
-          <p>The master password combines with each top-level site and tracker origin to generate stable cohort values:</p>
-          <ul>
-            <li><strong>Consistency:</strong> Same password = same cohort-shaped data per partition</li>
-            <li><strong>Uniqueness:</strong> Different trackers and sites get different shaped profiles</li>
-            <li><strong>Cloning:</strong> Share password + logs to replicate exact poisoning behavior</li>
-            <li><strong>Security:</strong> Password never leaves your device</li>
-          </ul>
-        </div>
+        <div class="modal-head">
+          <strong>Block this path and its subpaths?</strong>
+          <code id="blMeta" style="overflow-wrap:anywhere"></code>
           <button id="blClose" style="margin-left:10px">Close</button>
         </div>
         <div class="modal-body">
-          <div class="small" style="margin-bottom:10px;color:var(--muted)">Block this pattern to force protection:</div>
+          <div class="small" style="margin-bottom:10px;color:var(--muted)">Requests matching this path will be blocked.</div>
           <div style="display:flex;gap:10px;flex-wrap:wrap">
             <button id="blPath" class="secondary">Block pattern</button>
           </div>
@@ -1253,40 +1214,7 @@
 
         <fieldset class="card advanced-relocate">
             <legend>Data transformation</legend>
-            <div class="small" style="margin-bottom:12px;color:var(--muted)">Active Data Poisoning changes selected tracking data. Compatible services are bypassed when exact browser behavior is required.</div>
-            <div class="small" style="margin-bottom:12px;color:var(--muted)">
-                <strong>How it works:</strong> When trackers send requests through browser APIs, Strict mode rewrites selected telemetry fields into deterministic cohort-shaped values. 
-                Each schema targets specific tracking services so downstream models see noisy population-like signals instead of a stable individual.
-            </div>
-            
-            <div style="background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:12px">
-                <div class="small" style="margin-bottom:8px"><strong>Built-in Detection Patterns:</strong></div>
-                <ul class="small" style="margin:0 0 8px 16px;color:var(--muted)">
-                    <li><strong>YouTube QoE:</strong> Replaces video quality metrics with synthetic bandwidth/buffer data</li>
-                    <li><strong>Facebook Pixel:</strong> Generates cohort-shaped user IDs and event data for Meta tracking</li>
-                    <li><strong>TikTok Pixel:</strong> Injects synthetic device/location data for ByteDance analytics</li>
-                    <li><strong>Generic Analytics:</strong> Handles Google Analytics, Mixpanel, Segment, Hotjar, FullStory</li>
-                </ul>
-                <div class="small" style="color:var(--accent)">
-                    <strong>Runtime source:</strong> All schema-specific and recursive transformations are applied by <code>injector.js</code>.
-                </div>
-            </div>
-
-            <div class="form-group">
-                <label for="masterPassword">Master Password (optional):</label>
-                <input type="password" id="masterPassword" aria-label="Master password">
-                <div class="button-group">
-                    <button type="button" id="saveMasterPassword">Save</button>
-                    <button type="button" id="clearMasterPassword">Clear</button>
-                </div>
-                <small class="help-text">Use a master password for reproducible cohort shaping. Same password + top-level site + tracker origin = same shaped profile.</small>
-            </div>
-
-            <div class="small" style="margin-bottom:8px"><strong>Payload Options:</strong></div>
-            <label><input type="checkbox" id="poisonIncludeRid" checked> Include synthetic request ID (rid)</label>
-            <label><input type="checkbox" id="poisonIncludeJitter" checked> Include timing jitter</label>
-            <label><input type="checkbox" id="poisonIncludeSyntheticPII"> Include synthetic cohort PII hints (email/name/phone) in JSON payloads</label>
-            <label><input type="checkbox" id="poisonDebugMarker"> Enable debug marker in poisoned payloads</label>
+            <p class="small">These changes apply to supported fields on matching requests. Keep personal details and passwords out of replacement text.</p>
             <div class="wildcard-counterplay" aria-labelledby="wildcardCounterplayHeading">
                 <h3 id="wildcardCounterplayHeading">Tell them yourself</h3>
                 <p>Got strong feelings about the collectors? Put your own words directly into recognized brand, organization, and vendor fields. One entry is used exactly; several entries become a deterministic rotation.</p>
@@ -1309,18 +1237,18 @@
         <!-- Modules moved after Poisoning options -->
         <fieldset class="card advanced-relocate">
             <legend>Protection components</legend>
-            <label><input type="checkbox" id="canvasNoise" checked> Canvas noise <span class="info" data-tip="Websites draw hidden images on a canvas to ID your device. We add tiny random noise so that picture isn’t the same every time.">i</span></label>
-            <label><input type="checkbox" id="audioNoise" checked> Audio noise <span class="info" data-tip="Audio chips have small quirks that can fingerprint you. We add tiny randomness to audio data so it can’t track you.">i</span></label>
-            <label><input type="checkbox" id="webglNoise" checked> WebGL noise & vendor clamp <span class="info" data-tip="WebGL can reveal your exact graphics card. We show a generic value and add tiny noise to block hardware fingerprinting.">i</span></label>
-            <label><input type="checkbox" id="perfQuantize" checked> Quantize performance.now() <span class="info" data-tip="Super-precise timers can track you by tiny delays. We round the timer so it’s less precise but still fine for normal use.">i</span></label>
-            <label><input type="checkbox" id="navigatorClamp" checked> Clamp navigator / Intl <span class="info" data-tip="We simplify your device info (CPU, memory, platform, languages) so sites see a generic setup instead of a unique one.">i</span></label>
-            <label><input type="checkbox" id="storageHygiene" checked> Storage hygiene (block common tracker keys) <span class="info" data-tip="Blocks known tracker IDs (like _ga, fbp) from being saved or read in localStorage/sessionStorage.">i</span></label>
-            <label><input type="checkbox" id="blockBeacons" checked> Block analytics beacons <span class="info" data-tip="Stops or replaces silent tracking pings (sendBeacon, fetch, XHR, WebSocket) to analytics servers.">i</span></label>
+            <p class="small">Changes apply to open pages at once. Reload a page if it still behaves oddly.</p>
+            <label><input type="checkbox" id="timezone" checked> Hide my time zone and language <span class="info" data-tip="Sites see another time zone and English (United States). Clocks on those sites then show that other zone, for example message times in a web chat. Turn this off if you need local times everywhere.">i</span></label>
+            <label><input type="checkbox" id="navigatorClamp" checked> Limit browser details <span class="info" data-tip="Sites see one ordinary Windows computer (processors, memory, touch) instead of yours.">i</span></label>
+            <label><input type="checkbox" id="webglNoise" checked> Hide my graphics card <span class="info" data-tip="Sites that ask for your graphics card get the name of a common one.">i</span></label>
+            <label><input type="checkbox" id="perfQuantize" checked> Coarser timers <span class="info" data-tip="Very precise timers can help identify a device. Sites get slightly rounded ones.">i</span></label>
+            <label><input type="checkbox" id="storageHygiene" checked> Block common tracker keys <span class="info" data-tip="Known tracker IDs such as _ga and fbp cannot be saved in or read from page storage.">i</span></label>
+            <label><input type="checkbox" id="canvasNoise" checked> Canvas variation <span class="info" data-tip="Hidden drawings can identify a device. Brave already varies them by itself, so this works only in other browsers. Your pictures are never changed.">i</span></label>
+            <label><input type="checkbox" id="audioNoise" checked> Audio variation <span class="info" data-tip="Tiny sound differences can identify a device. Brave already varies them by itself, so this works only in other browsers.">i</span></label>
         </fieldset>
           </div>
         </details>
 
-        <script src="options.js"></script>
         <hr />
         <footer class="small" style="margin-top:12px;opacity:.9; position:relative">
             Links:
@@ -1333,6 +1261,7 @@
             <span id="benjiToastMessage"></span>
         </div>
     </div>
+    <script src="options.js"></script>
 </body>
 
 </html>

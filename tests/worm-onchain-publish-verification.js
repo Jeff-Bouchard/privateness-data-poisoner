@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
-const { spawnSync } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
-const http = require('node:http');
+const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const { chromium } = require('playwright');
@@ -9,72 +9,48 @@ const { chromium } = require('playwright');
 const extensionPath = path.resolve(__dirname, '..');
 const chromePath = process.env.PRIVATENESS_BROWSER_PATH || 'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe';
 const profilePath = fs.mkdtempSync(path.join(os.tmpdir(), 'privateness-worm-publish-'));
-const calls = [];
-const records = new Map();
-const owned = new Set();
-const transactionIds = {
-  name_new: 'a'.repeat(64),
-  name_update: 'b'.repeat(64)
-};
+// Real Emercoin Core on its own private chain (regtest): real wallet, real coins mined there, real
+// NVS records. Nothing touches the public chain. Set PRIVATENESS_EMERCOIND to the emercoind binary.
+const emercoind = process.env.PRIVATENESS_EMERCOIND;
+if (!emercoind) { console.error('Set PRIVATENESS_EMERCOIND to a real emercoind. There is no stand-in for it.'); process.exit(1); }
+const nodePath = fs.mkdtempSync(path.join(os.tmpdir(), 'privateness-emercoin-'));
+let port, node;
 
-function rpcResult(id, result){
-  return JSON.stringify({ result, error:null, id });
-}
-
-function activeRecord(name){
-  const value = records.get(name);
-  return value ? { name, value, expires_in:52560, expired:false, txid:'c'.repeat(64) } : null;
-}
-
-const server = http.createServer((request, response) => {
-  if (request.method === 'OPTIONS') {
-    response.writeHead(204, {
-      'Access-Control-Allow-Origin':'*',
-      'Access-Control-Allow-Headers':'authorization, content-type',
-      'Access-Control-Allow-Methods':'POST, OPTIONS',
-      'Access-Control-Allow-Private-Network':'true'
-    });
-    response.end();
-    return;
-  }
-  let raw = '';
-  request.setEncoding('utf8');
-  request.on('data', chunk => { raw += chunk; });
-  request.on('end', () => {
-    try {
-      const message = JSON.parse(raw);
-      calls.push({ method:message.method, params:message.params, authorization:request.headers.authorization || '' });
-      let result;
-      if (message.method === 'name_filter') {
-        result = [...records.keys()].map(activeRecord).filter(Boolean);
-      } else if (message.method === 'name_list') {
-        const name = String(message.params?.[0] || '');
-        result = owned.has(name) && records.has(name) ? [activeRecord(name)] : [];
-      } else if (message.method === 'name_new') {
-        const [name, value] = message.params;
-        records.set(name, value);
-        owned.add(name);
-        result = transactionIds.name_new;
-      } else if (message.method === 'name_update') {
-        const [name, value] = message.params;
-        if (!owned.has(name)) throw new Error('attempted update without ownership');
-        records.set(name, value);
-        result = transactionIds.name_update;
-      } else {
-        throw new Error(`unexpected RPC method ${message.method}`);
-      }
-      response.writeHead(200, { 'Content-Type':'application/json', 'Access-Control-Allow-Origin':'*' });
-      response.end(rpcResult(message.id, result));
-    } catch (error) {
-      response.writeHead(500, { 'Content-Type':'application/json', 'Access-Control-Allow-Origin':'*' });
-      response.end(JSON.stringify({ error:{ code:-1, message:String(error.message || error) }, result:null, id:null }));
-    }
+async function core(method, ...params){
+  const response = await fetch(`http://127.0.0.1:${port}/`, {
+    method:'POST', headers:{ 'Content-Type':'application/json', Authorization:`Basic ${Buffer.from('rpc-user:rpc-password').toString('base64')}` },
+    body:JSON.stringify({ jsonrpc:'1.0', id:'test', method, params })
   });
-});
+  const reply = await response.json();
+  if (reply.error) throw new Error(`${method}: ${reply.error.message}`);
+  return reply.result;
+}
+async function startCore(){
+  const probe = net.createServer();
+  await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
+  port = probe.address().port;
+  await new Promise(resolve => probe.close(resolve));
+  fs.writeFileSync(path.join(nodePath, 'emercoin.conf'), ['regtest=1','server=1','listen=0','rpcuser=rpc-user','rpcpassword=rpc-password','fallbackfee=0.01',
+    '[regtest]',`rpcport=${port}`,'rpcbind=127.0.0.1','rpcallowip=127.0.0.1',''].join('\n'));
+  node = spawn(emercoind, [`-datadir=${nodePath}`], { stdio:'ignore' });
+  for (let attempt = 0; ; attempt++) {
+    try { await core('getblockcount'); break; }
+    catch (error) { if (attempt > 120) throw error; await new Promise(resolve => setTimeout(resolve, 500)); }
+  }
+  await mine(60);
+}
+async function stopCore(){
+  if (!node || node.exitCode !== null) return;
+  const closed = new Promise(resolve => node.once('exit', resolve));
+  await core('stop').catch(() => node.kill());
+  await closed;
+  fs.rmSync(nodePath, { recursive:true, force:true });
+}
+const mine = async count => core('generatetoaddress', count, await core('getnewaddress'));
+const history = async name => (await core('name_history', name)).length;
 
 (async () => {
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const port = server.address().port;
+  await startCore();
   const context = await chromium.launchPersistentContext(profilePath, {
     executablePath: chromePath,
     headless: true,
@@ -134,13 +110,13 @@ const server = http.createServer((request, response) => {
     try { await page.locator('#wormPublishStatus').filter({ hasText:'Prepared through' }).waitFor({ state:'attached', timeout:5000 }); }
     catch {
       const debugConfig = await page.evaluate(async () => (await chrome.runtime.sendMessage({ type:'GET_CONFIG' })).config.emercoinNvs);
-      throw new Error(`Prepare status: ${await page.locator('#wormPublishStatus').textContent()} | config=${JSON.stringify(debugConfig)} | calls=${JSON.stringify(calls)}`);
+      throw new Error(`Prepare status: ${await page.locator('#wormPublishStatus').textContent()} | config=${JSON.stringify(debugConfig)}`);
     }
     assert.match(await page.locator('#wormPublishStatus').textContent(), /^Prepared through/);
     assert.equal(await page.locator('#wormPublishPreview').getAttribute('hidden'), null);
     assert.match(await page.locator('#wormPublishOperation').textContent(), /name_new/);
-    assert.equal(calls.some(call => call.method === 'name_new'), false);
-    const outputPath = path.resolve(extensionPath, '..', '..', 'outputs');
+    assert.equal((await core('name_mempool')).length, 0);
+    const outputPath = path.join(profilePath, 'screenshots');
     const desktopScreenshot = path.join(outputPath, 'DEMO-privateness-0.20.0-worm-publish-desktop.png');
     const mobileScreenshot = path.join(outputPath, 'DEMO-privateness-0.20.0-worm-publish-mobile.png');
     await page.locator('#wormPublishPanel').screenshot({ path:desktopScreenshot });
@@ -170,7 +146,7 @@ const server = http.createServer((request, response) => {
     assert.match(frozen.hash, /^[0-9a-f]{64}$/);
     const xmlPath = path.join(profilePath, 'prepared-worm.xml');
     fs.writeFileSync(xmlPath, frozen.xml, 'utf8');
-    const xsdCheck = spawnSync('python', ['-c', [
+    const xsdCheck = spawnSync(process.env.PRIVATENESS_PYTHON || 'python3', ['-c', [
       'import sys',
       'from lxml import etree',
       'schema = etree.XMLSchema(etree.parse(sys.argv[1]))',
@@ -180,12 +156,20 @@ const server = http.createServer((request, response) => {
     assert.equal(xsdCheck.status, 0, xsdCheck.stderr || 'Canonical WORM failed XSD validation');
     await page.locator('#wormPublishCommit').dispatchEvent('click');
     await page.locator('#wormPublishResult').filter({ hasText:'submitted to Emercoin' }).waitFor({ state:'attached' });
-    assert.match(await page.locator('#wormPublishResult').textContent(), new RegExp(transactionIds.name_new));
-
-    const createCall = calls.find(call => call.method === 'name_new');
-    assert.ok(createCall);
-    assert.deepEqual(createCall.params, [frozen.name, frozen.xml, 365]);
-    assert.equal(createCall.authorization, `Basic ${Buffer.from('rpc-user:rpc-password').toString('base64')}`);
+    const created = (await core('name_mempool')).find(record => record.name === frozen.name).txid;
+    assert.ok((await page.locator('#wormPublishResult').textContent()).includes(created));
+    // While it waits for a block, a second write of the same name must not go out.
+    const waiting = await page.evaluate(async name => {
+      const binding = (await chrome.runtime.sendMessage({ type:'GET_CONFIG' })).config.benjiEndpoints[0];
+      return chrome.runtime.sendMessage({ type:'PREPARE_WORM_NVS_PUBLISH', bindingId:binding.id, name, days:30 });
+    }, frozen.name);
+    assert.equal(waiting.ok, false);
+    assert.match(waiting.error, /waiting for a block/);
+    await mine(1);
+    const onChain = await core('name_show', frozen.name);
+    assert.equal(onChain.txid, created);
+    assert.equal(onChain.value, frozen.xml);
+    assert.ok((await core('getrawtransaction', created, true)).confirmations >= 1);
 
     await page.locator('#wormPublishPrepare').dispatchEvent('click');
     try { await page.locator('#wormPublishStatus').filter({ hasText:'Prepared through' }).waitFor({ state:'attached', timeout:5000 }); }
@@ -197,13 +181,21 @@ const server = http.createServer((request, response) => {
       input.dispatchEvent(new Event('input', { bubbles:true }));
     });
     await page.locator('#wormPublishCommit').dispatchEvent('click');
-    await page.locator('#wormPublishResult').filter({ hasText:transactionIds.name_update }).waitFor({ state:'attached' });
-    assert.match(await page.locator('#wormPublishResult').textContent(), new RegExp(transactionIds.name_update));
+    await page.locator('#wormPublishResult').filter({ hasText:'365 days added' }).waitFor({ state:'attached' });
     assert.match(await page.locator('#wormPublishResult').textContent(), /365 days added/);
-    assert.equal(calls.filter(call => call.method === 'name_update').length, 1);
+    await mine(1);
+    assert.equal(await history(frozen.name), 2);
+    assert.ok((await core('name_show', frozen.name)).expires_in > onChain.expires_in);
 
+    // A name held by another real wallet
     const foreignName = 'worm:privateness-benji:foreign-owned-name';
-    records.set(foreignName, frozen.xml);
+    await core('createwallet', 'other');
+    const reply = await fetch(`http://127.0.0.1:${port}/wallet/other`, { method:'POST', headers:{ Authorization:`Basic ${Buffer.from('rpc-user:rpc-password').toString('base64')}` },
+      body:JSON.stringify({ jsonrpc:'1.0', id:'test', method:'getnewaddress', params:[] }) });
+    const foreignAddress = (await reply.json()).result;
+    await core('unloadwallet', 'other');
+    await core('name_new', foreignName, frozen.xml, 30, foreignAddress);
+    await mine(1);
     await page.evaluate(name => {
       const input = document.getElementById('wormPublishName');
       input.value = name;
@@ -212,9 +204,7 @@ const server = http.createServer((request, response) => {
     await page.locator('#wormPublishPrepare').dispatchEvent('click');
     await page.waitForTimeout(750);
     assert.match(await page.locator('#wormPublishStatus').textContent(), /not owned/);
-    assert.equal(calls.filter(call => call.method === 'name_update').length, 1);
 
-    const writesBeforeStaleCommit = calls.filter(call => call.method === 'name_new' || call.method === 'name_update').length;
     const stalePlan = await page.evaluate(async name => {
       const current = (await chrome.runtime.sendMessage({ type:'GET_CONFIG' })).config;
       const binding = current.benjiEndpoints[0];
@@ -231,10 +221,45 @@ const server = http.createServer((request, response) => {
     assert.equal(stalePlan.prepared.ok, true);
     assert.equal(stalePlan.committed.ok, false);
     assert.match(stalePlan.committed.error, /changed after preparation/);
-    assert.equal(calls.filter(call => call.method === 'name_new' || call.method === 'name_update').length, writesBeforeStaleCommit);
+    assert.equal((await core('name_mempool')).length, 0);
 
-    const writeMethods = calls.filter(call => call.method === 'name_new' || call.method === 'name_update').map(call => call.method);
-    assert.deepEqual(writeMethods, ['name_new', 'name_update']);
+    // A review applies once, to one wallet connection and one existing record.
+    const prepareAgain = async () => page.evaluate(async name => {
+      const binding = (await chrome.runtime.sendMessage({ type:'GET_CONFIG' })).config.benjiEndpoints[0];
+      const response = await chrome.runtime.sendMessage({ type:'PREPARE_WORM_NVS_PUBLISH', bindingId:binding.id, name, days:30 });
+      if (!response.ok) throw new Error(response.error);
+      return response.prepared.token;
+    }, frozen.name);
+    const commitAgain = token => page.evaluate(token => chrome.runtime.sendMessage({
+      type:'COMMIT_WORM_NVS_PUBLISH', token, confirmation:'PUBLISH'
+    }), token);
+    const priorToken = await prepareAgain();
+    await core('name_update', frozen.name, frozen.xml, 1);
+    await mine(1);
+    assert.match((await commitAgain(priorToken)).error, /existing record changed/);
+    const walletToken = await prepareAgain();
+    const changeUser = localRpcUser => page.evaluate(localRpcUser => chrome.runtime.sendMessage({
+      type:'SET_CONFIG', config:{ emercoinNvs:{ localRpcUser } }
+    }), localRpcUser);
+    await changeUser('other-user');
+    assert.match((await commitAgain(walletToken)).error, /wallet connection changed/);
+    await changeUser('rpc-user');
+    assert.equal((await core('name_mempool')).length, 0);
+    const passwordError = await page.evaluate(async name => {
+      await chrome.runtime.sendMessage({ type:'SET_EMERCOIN_RPC_PASSWORD', password:'wrong' });
+      const binding = (await chrome.runtime.sendMessage({ type:'GET_CONFIG' })).config.benjiEndpoints[0];
+      const response = await chrome.runtime.sendMessage({ type:'PREPARE_WORM_NVS_PUBLISH', bindingId:binding.id, name, days:30 });
+      await chrome.runtime.sendMessage({ type:'SET_EMERCOIN_RPC_PASSWORD', password:'rpc-password' });
+      return response.error;
+    }, frozen.name);
+    assert.match(passwordError, /user name or password/);
+    const once = await prepareAgain();
+    const outcomes = await Promise.all([commitAgain(once), commitAgain(once)]);
+    assert.equal(outcomes.filter(r => r.ok).length, 1);
+    assert.match(outcomes.find(r => !r.ok).error, /missing/);
+    await mine(1);
+    assert.equal(await history(frozen.name), 4);
+    assert.equal((await core('name_show', frozen.name)).value.trim(), frozen.xml.replace(/name="Twilio Segment"/, 'name="Twilio Segment changed after prepare"').trim());
     console.log(JSON.stringify({
       canonicalWormAutoCreated:true,
       exactFieldsAutoFilled:true,
@@ -243,21 +268,21 @@ const server = http.createServer((request, response) => {
       updateOwnershipVerified:true,
       foreignOwnershipBlocked:true,
       xsdValidated:true,
-      changedBindingCommitBlocked:true,
+      changedBindingCommitBlocked:true, changedWalletBlocked:true, changedRecordBlocked:true, simultaneousReplayBlocked:true,
       desktopScreenshot,
       mobileScreenshot,
-      writeMethods,
+      emercoinCore:(await core('getnetworkinfo')).subversion,
       fullNvsName:frozen.name,
       xmlBytes:Buffer.byteLength(frozen.xml, 'utf8'),
       sha256:frozen.hash
     }, null, 2));
   } finally {
     await context.close();
-    await new Promise(resolve => server.close(resolve));
     fs.rmSync(profilePath, { recursive:true, force:true });
+    await stopCore();
   }
-})().catch(error => {
+})().catch(async error => {
   console.error(error);
-  server.close();
+  await stopCore();
   process.exitCode = 1;
 });

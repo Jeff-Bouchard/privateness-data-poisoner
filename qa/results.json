@@ -1,0 +1,34 @@
+{
+  "Brave Browser 159.1.101.67": {
+    "browser-fingerprint-verification.js": true,
+    "canvas-readback-verification.js": true,
+    "cleanup-packet-verification.js": true,
+    "client-only-architecture-verification.js": true,
+    "collector-directory-verification.js": true,
+    "custom-benji-poisoning-verification.js": true,
+    "page-protection-verification.js": true,
+    "privacy-controls-verification.js": true,
+    "simple-ui-verification.js": true,
+    "suite-core-verification.mjs": true,
+    "suite-live-verification.js": true,
+    "worm-emernvs-verification.js": true,
+    "worm-onchain-publish-verification.js": true,
+    "worm-xml-validation.js": true
+  },
+  "Google Chrome for Testing 159.0.8154.112": {
+    "browser-fingerprint-verification.js": true,
+    "canvas-readback-verification.js": true,
+    "cleanup-packet-verification.js": true,
+    "client-only-architecture-verification.js": true,
+    "collector-directory-verification.js": true,
+    "custom-benji-poisoning-verification.js": true,
+    "page-protection-verification.js": true,
+    "privacy-controls-verification.js": true,
+    "simple-ui-verification.js": true,
+    "suite-core-verification.mjs": true,
+    "suite-live-verification.js": true,
+    "worm-emernvs-verification.js": true,
+    "worm-onchain-publish-verification.js": true,
+    "worm-xml-validation.js": true
+  }
+}

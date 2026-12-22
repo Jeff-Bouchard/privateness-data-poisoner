@@ -7,7 +7,7 @@ const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'u
 const runtimeFiles = [
   'background.js',
   'content.js',
-  'injector.js',
+  'page.js',
   'live.js',
   'logging.js',
   'options.js',
@@ -19,11 +19,11 @@ const runtimeFiles = [
 const runtimeSource = runtimeFiles
   .map(file => fs.readFileSync(path.join(root, file), 'utf8'))
   .join('\n');
-const htmlSource = ['204.html', 'live.html', 'options.html', 'popup.html', 'privacy.html', 'suite.html']
+const htmlSource = ['live.html', 'options.html', 'popup.html', 'privacy.html', 'suite.html']
   .map(file => fs.readFileSync(path.join(root, file), 'utf8'))
   .join('\n');
 
-assert.equal(manifest.version, '0.22.1');
+assert.equal(manifest.version, '0.23.0');
 assert.equal(manifest.externally_connectable, undefined);
 assert.ok(!manifest.permissions.includes('nativeMessaging'));
 assert.ok(!manifest.permissions.includes('proxy'));

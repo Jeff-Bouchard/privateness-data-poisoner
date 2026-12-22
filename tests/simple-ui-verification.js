@@ -5,9 +5,9 @@ const fs = require('node:fs');
 const { chromium } = require('playwright');
 
 const extensionPath = path.resolve(__dirname, '..');
-const outputPath = path.resolve(extensionPath, '..', '..', 'outputs');
 const chromePath = process.env.PRIVATENESS_BROWSER_PATH || 'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe';
 const profilePath = fs.mkdtempSync(path.join(os.tmpdir(), 'privateness-simple-ui-'));
+const outputPath = path.join(profilePath, 'screenshots');
 
 (async () => {
   const context = await chromium.launchPersistentContext(profilePath, {

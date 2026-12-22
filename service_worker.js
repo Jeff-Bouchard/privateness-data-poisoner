@@ -16,6 +16,7 @@ const DEFAULT_CONFIG = {
     webglNoise: true,
     perfQuantize: true,
     navigatorClamp: true,
+    timezone: true,
     storageHygiene: true,
     blockBeacons: true,
     stripHeadersLimited: true,
@@ -110,7 +111,7 @@ const EPHEMERAL_ENDPOINTS = new Map();
 const EPHEMERAL_COMPARISONS = new Map();
 const ENDPOINT_SESSION_KEY = 'ephemeral_endpoints';
 const COMPARISON_INDEX_KEY = 'ephemeral_comparison_index';
-let endpointSessionWrite = Promise.resolve();
+
 // Log changes read, edit and write back, so they run one at a time. Two at once lost entries.
 // Never call one inOrder function from inside another: the inner one would wait forever.
 let logWrites = Promise.resolve();
@@ -126,12 +127,17 @@ function rememberEphemeral(map, key, value, limit = 100){
 }
 
 async function rememberEndpoint(endpointId, endpoint){
+  // The session outlives the worker. Merge previous endpoints before appending.
+  if (!EPHEMERAL_ENDPOINTS.size && chrome.storage.session) {
+    const stored = await chrome.storage.session.get(ENDPOINT_SESSION_KEY);
+    for (const [id, value] of Object.entries(stored[ENDPOINT_SESSION_KEY] || {})) {
+      rememberEphemeral(EPHEMERAL_ENDPOINTS, id, value);
+    }
+  }
   rememberEphemeral(EPHEMERAL_ENDPOINTS, endpointId, endpoint);
-  if (!chrome.storage.session) return;
-  endpointSessionWrite = endpointSessionWrite.then(async () => {
+  if (chrome.storage.session) {
     await chrome.storage.session.set({ [ENDPOINT_SESSION_KEY]: Object.fromEntries(EPHEMERAL_ENDPOINTS) });
-  }).catch(() => {});
-  await endpointSessionWrite;
+  }
 }
 
 async function getEndpoint(endpointId){
@@ -142,7 +148,6 @@ async function getEndpoint(endpointId){
       const endpoints = stored[ENDPOINT_SESSION_KEY];
       const endpoint = endpoints && typeof endpoints === 'object' ? String(endpoints[key] || '') : '';
       if (endpoint) {
-        rememberEphemeral(EPHEMERAL_ENDPOINTS, key, endpoint);
         return endpoint;
       }
     }
@@ -169,7 +174,6 @@ async function logsWithSessionEndpoints(logs){
 
 async function clearEndpoints(){
   EPHEMERAL_ENDPOINTS.clear();
-  endpointSessionWrite = Promise.resolve();
   try { if (chrome.storage.session) await chrome.storage.session.remove(ENDPOINT_SESSION_KEY); } catch {}
 }
 
@@ -189,7 +193,7 @@ async function privateRequestDescriptor(url, initiator, method){
   return { endpointId, sourceId, method: method || 'N/A' };
 }
 
-async function rememberComparison(comparisonId, comparison){ return inOrder(async () => {
+async function rememberComparison(comparisonId, comparison){
   rememberEphemeral(EPHEMERAL_COMPARISONS, comparisonId, comparison);
   try {
     if (!chrome.storage.session) return;
@@ -200,7 +204,7 @@ async function rememberComparison(comparisonId, comparison){ return inOrder(asyn
     if (expired.length) await chrome.storage.session.remove(expired);
     await chrome.storage.session.set({ [`comparison:${comparisonId}`]: comparison, [COMPARISON_INDEX_KEY]: next });
   } catch {}
-}); }
+}
 
 async function getComparison(comparisonId){
   const inMemory = EPHEMERAL_COMPARISONS.get(comparisonId);
@@ -229,24 +233,24 @@ async function getTabThreats(){
   try { const { tab_threats = {} } = await chrome.storage.local.get(TAB_THREATS_KEY); return (typeof tab_threats === 'object' && tab_threats) ? tab_threats : {}; } catch { return {}; }
 }
 async function setTabThreats(map){ try { await chrome.storage.local.set({ [TAB_THREATS_KEY]: map||{} }); } catch {} }
-async function incTabThreat(tabId){ return inOrder(async () => { try { if (typeof tabId !== 'number' || tabId < 0) return; const cfg = await getConfig(); if (!cfg.statsPerTab) return; const m = await getTabThreats(); m[tabId] = (m[tabId]||0) + 1; await setTabThreats(m); } catch {}
-}); }
+async function incTabThreat(tabId){ try { if (typeof tabId !== 'number' || tabId < 0) return; const cfg = await getConfig(); if (!cfg.statsPerTab) return; const m = await getTabThreats(); m[tabId] = (m[tabId]||0) + 1; await setTabThreats(m); } catch {}
+}
 async function clearTabThreat(tabId){ return inOrder(async () => { try { const m = await getTabThreats(); if (tabId in m){ delete m[tabId]; await setTabThreats(m); } } catch {}
 }); }
-async function pushRecent(entry){ return inOrder(async () => {
+async function pushRecent(entry){
   try {
     const cfg = await getConfig();
-    if (!cfg.loggingEnabled) return;
+    if (!cfg.enabled || !cfg.loggingEnabled) return;
     RECENT_EVENTS = RECENT_EVENTS.concat(entry).slice(-RECENT_MAX);
     const { recent_events = [] } = await chrome.storage.local.get(RECENT_KEY);
     const next = recent_events.concat(entry).slice(-RECENT_MAX);
     await chrome.storage.local.set({ [RECENT_KEY]: next });
   } catch {}
-}); }
-async function countThreat(){ return inOrder(async () => {
+}
+async function countThreat(){
   const { threats_countered = 0 } = await chrome.storage.local.get('threats_countered');
   await chrome.storage.local.set({ threats_countered: (threats_countered || 0) + 1 });
-}); }
+}
 async function clearRecent(){ return inOrder(async () => {
   try { RECENT_EVENTS = []; await clearEndpoints(); await clearComparisons(); await chrome.storage.local.remove(RECENT_KEY); } catch {}
 }); }
@@ -329,6 +333,7 @@ function broadcastLiveEvent(entry){
   } catch {}
 }
 chrome.runtime.onConnect.addListener((port)=>{
+  if (!trustedExtensionPage(port.sender)) { port.disconnect(); return; }
   if (port.name !== 'live-log') return;
   const sub = { port, scope: 'global', tabId: null, size: 25 };
   LIVE_SUBS.add(sub);
@@ -349,7 +354,10 @@ chrome.runtime.onConnect.addListener((port)=>{
 // Register once: DNR rule matched events (feedback)
 try {
   if (chrome.declarativeNetRequest && chrome.declarativeNetRequest.onRuleMatchedDebug) {
-    chrome.declarativeNetRequest.onRuleMatchedDebug.addListener(async (info) => {
+    chrome.declarativeNetRequest.onRuleMatchedDebug.addListener(info => inOrder(async () => {
+      // Allow and header rules are not additional blocked requests.
+      if (info.rule?.ruleId >= 1200000000 && info.rule.ruleId < 1300000000) return;
+      if (info.rule?.ruleId >= 1400000000) return;
       try {
         const cfg = await getConfig();
         if (!cfg.enabled || !cfg.loggingEnabled) return;
@@ -359,28 +367,28 @@ try {
         const entry = {
           ts: Date.now(),
           type: 'dnr',
-          action: (info && info.rule && info.rule.action && info.rule.action.type) ? String(info.rule.action.type) : 'block',
-          ruleId: (info && info.rule && info.rule.id) ? String(info.rule.id) : 'rule',
+          action: [1,5].includes(info.rule?.ruleId) ? 'redirect' : 'block',
+          ruleId: String(info.rule?.ruleId || 'rule'),
           request: await privateRequestDescriptor(
             (info && info.request && info.request.url) ? String(info.request.url) : '',
             (info && info.request && info.request.initiator) ? String(info.request.initiator) : '',
             (info && info.request && info.request.method) ? String(info.request.method) : 'GET'
           )
         };
-        if (typeof info.tabId === 'number') entry.tabId = info.tabId;
+        if (typeof info.request.tabId === 'number') entry.tabId = info.request.tabId;
         if (cfg.auditMode) {
           entry.ruleId = String(entry.ruleId || 'rule') + ' (audit)';
           entry.action = 'audit';
         }
         await pushRecent(entry);
         // Per-tab increment (if enabled)
-        if (typeof info.tabId === 'number') { await incTabThreat(info.tabId); }
+        if (typeof info.request.tabId === 'number') { await incTabThreat(info.request.tabId); }
         // Broadcast to live subscribers
         try { broadcastLiveEvent(entry); } catch {}
       } catch (e) {
         // ignore
       }
-    });
+    }));
   }
 } catch {}
 
@@ -390,6 +398,7 @@ function escapeRegex(str){ return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\
 // Heuristic base-domain extractor (PSL-lite). For ccTLDs, treat common SLDs as part of suffix.
 function getBaseDomain(hostname){
   try {
+    if (/^[0-9.]+$/.test(hostname)) return hostname;
     const parts = String(hostname||'').toLowerCase().split('.').filter(Boolean);
     if (parts.length <= 2) return parts.join('.');
     const tld = parts[parts.length-1];
@@ -411,6 +420,7 @@ function normalizeOriginToBase(origin){
 
 // Build and sync DNR dynamic block rules from blacklist and blacklistPaths
 function buildBlockRulesFromConfig(cfg) {
+  if (!cfg.enabled || cfg.auditMode) return [];
   const rules = [];
   let idBase = 1300000000; // distinct high range from allow rules and static rules
   
@@ -599,7 +609,7 @@ async function normalizeBenjiEndpoints(bindings){
 }
 
 const EMERCOIN_RPC_PASSWORD_KEY = '__emercoin_rpc_password';
-const EMERCOIN_READ_METHODS = new Set(['name_show', 'name_filter', 'name_list']);
+const EMERCOIN_READ_METHODS = new Set(['name_show', 'name_filter', 'name_list', 'name_mempool']);
 const EMERCOIN_WRITE_METHODS = new Set(['name_new', 'name_update']);
 const WORM_NVS_MAX_NAME_BYTES = 512;
 const WORM_NVS_MAX_VALUE_BYTES = 20 * 1024;
@@ -680,9 +690,12 @@ async function fetchJsonWithTimeout(url, init, timeoutMs){
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(url, { ...init, signal: controller.signal, cache: 'no-store' });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return await response.json();
+    const response = await fetch(url, { ...init, signal: controller.signal, cache: 'no-store', redirect:'error', credentials:'omit' });
+    if (response.status === 401) throw new Error('Emercoin Core did not accept the user name or password');
+    // Core sends its own explanation with status 404 or 500.
+    const reply = await response.json().catch(() => null);
+    if (!response.ok && !reply?.error) throw new Error(`HTTP ${response.status}`);
+    return reply;
   } finally { clearTimeout(timeout); }
 }
 
@@ -701,7 +714,8 @@ async function callLocalEmercoinRpc(cfg, method, params, requestId, timeoutMs = 
     error.rpcCode = response.error.code;
     throw error;
   }
-  return response?.result;
+  if (response?.id !== requestId || response.result == null) throw new Error('Unexpected wallet response. Check Core before retrying.');
+  return response.result;
 }
 
 async function callLocalEmercoin(cfg, method, params){
@@ -741,7 +755,7 @@ async function readEmercoinWithFallback(method, localParams, publicData){
   }
   if (!cfg.publicFallbackEnabled) throw new Error(localError || 'Local Emercoin Core unavailable');
   const result = await callEmerapi(cfg, method, publicData);
-  return { source: 'emerapi.info', result, localError };
+  return { source: new URL(cfg.publicFallbackUrl).host, result, localError };
 }
 
 function rpcRecords(result){
@@ -750,20 +764,29 @@ function rpcRecords(result){
 }
 
 async function inspectLocalWormName(cfg, name){
+  const waiting = rpcRecords(await callLocalEmercoin(cfg, 'name_mempool', []));
+  if (waiting.some(record => String(record.name || '') === name)) {
+    throw new Error('A change to that name is still waiting for a block. Try again after it is confirmed.');
+  }
   const regexp = `^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`;
   const visible = rpcRecords(await callLocalEmercoin(cfg, 'name_filter', [regexp, 0, 0, 10, '', '']))
     .find(record => String(record.name || '') === name && !(record.expired === true || Number(record.expires_in) < 0));
   if (!visible) return { operation:'name_new', existing:null };
   const owned = rpcRecords(await callLocalEmercoin(cfg, 'name_list', [name, '']))
     .find(record => String(record.name || '') === name && !(record.expired === true || Number(record.expires_in) < 0));
-  if (!owned) throw new Error('That active NVS name is not owned by the configured local Emercoin wallet');
+  // Core keeps listing a name after it was given away, marked as transferred.
+  if (!owned || owned.transferred) throw new Error('That active NVS name is not owned by the configured local Emercoin wallet');
+  // Only name_show carries the transaction that identifies this exact version of the record.
+  const [shown] = rpcRecords(await callLocalEmercoin(cfg, 'name_show', [name]));
+  if (!/^[0-9a-f]{64}$/i.test(shown?.txid)) throw new Error('Emercoin Core did not identify the existing record');
   return {
     operation:'name_update',
     existing:{
       name,
-      txid:String(visible.txid || owned.txid || ''),
-      address:String(visible.address || owned.address || ''),
-      expiresIn:Number.isFinite(Number(visible.expires_in)) ? Number(visible.expires_in) : null
+      valueHash:await sha256Hex(shown.value || ''),
+      txid:shown.txid,
+      address:String(shown.address || ''),
+      expiresIn:Number.isFinite(Number(shown.expires_in)) ? Number(shown.expires_in) : null
     }
   };
 }
@@ -790,6 +813,8 @@ async function prepareWormNvsPublish(message){
     valueBytes:canonical.valueBytes,
     hash,
     existing:state.existing,
+    localRpcUrl:emercoin.localRpcUrl,
+    localRpcUser:emercoin.localRpcUser,
     expiresAt:Date.now() + WORM_PUBLISH_PLAN_TTL_MS
   };
   await chrome.storage.session.set({ [`${WORM_PUBLISH_PLAN_PREFIX}${token}`]:plan });
@@ -813,11 +838,9 @@ async function commitWormNvsPublish(message){
   if (!chrome.storage.session) throw new Error('In-memory publish plans are unavailable in this browser');
   const token = String(message.token || '');
   const key = `${WORM_PUBLISH_PLAN_PREFIX}${token}`;
-  const stored = await chrome.storage.session.get(key);
-  const plan = stored[key];
+  const plan = await takePublishPlan(key);
   if (!plan || plan.token !== token) throw new Error('The prepared WORM write is missing; prepare it again');
-  await chrome.storage.session.remove(key);
-  if (Date.now() > Number(plan.expiresAt || 0)) throw new Error('The prepared WORM write expired; prepare it again');
+  if (Date.now() >= Number(plan.expiresAt || 0)) throw new Error('The prepared WORM write expired; prepare it again');
 
   const cfg = await getConfig();
   const binding = (cfg.benjiEndpoints || []).find(item => item.id === plan.bindingId);
@@ -829,10 +852,17 @@ async function commitWormNvsPublish(message){
   const name = normalizeNvsName(plan.name);
   const days = normalizePublishDays(plan.days);
   const emercoin = normalizeEmercoinNvsConfig(cfg.emercoinNvs);
+  if (plan.localRpcUrl !== emercoin.localRpcUrl || plan.localRpcUser !== emercoin.localRpcUser) {
+    throw new Error('The wallet connection changed after preparation. Prepare again.');
+  }
   const currentState = await inspectLocalWormName(emercoin, name);
+  if (currentState.existing?.txid !== plan.existing?.txid || currentState.existing?.address !== plan.existing?.address ||
+      currentState.existing?.valueHash !== plan.existing?.valueHash) throw new Error('The existing record changed after preparation. Prepare again.');
+  if (Date.now() >= plan.expiresAt) throw new Error('The prepared write expired. Prepare again.');
   if (currentState.operation !== plan.operation) throw new Error('The NVS name state changed after preparation; prepare the WORM write again');
   const result = await callLocalEmercoinWrite(emercoin, plan.operation, [name, canonical.xml, days]);
   const transactionId = typeof result === 'string' ? result : String(result?.txid || result?.transaction || '');
+  if (!/^[0-9a-f]{64}$/i.test(transactionId)) throw new Error('No valid transaction ID returned. Check the wallet before retrying.');
   return {
     name,
     operation:plan.operation,
@@ -979,9 +1009,9 @@ function buildBenjiEndpointRules(cfg, identity) {
       const secure = u.protocol === 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
       const host = escapeRegex(u.host);
       const path = escapeRegex(u.pathname || '/');
-      const pathSuffix = u.pathname === '/' ? '[^?#]*' : '(?:/[^?#]*)?';
       const condition = {
-        regexFilter: `^${escapeRegex(u.protocol)}\\/\\/${host}${path}${pathSuffix}(?:[?#].*)?$`,
+        regexFilter: `^${escapeRegex(u.protocol)}\\/\\/${host}${path}(?:[?#].*)?$`,
+        isUrlFilterCaseSensitive: true,
         resourceTypes: ['xmlhttprequest', 'ping', 'other']
       };
       if (binding.poisoning?.browserIdentity !== false) {
@@ -1197,8 +1227,132 @@ try {
   });
 } catch {}
 
+// Keep private storage out of content scripts. Updates send a signal only.
+async function restrictLocalStorage() {
+  await chrome.storage.local.setAccessLevel({ accessLevel:'TRUSTED_CONTEXTS' });
+}
+void restrictLocalStorage().catch(error => console.error('Cannot restrict extension storage', error));
+chrome.storage.onChanged.addListener(async (changes, area) => {
+  if (area !== 'local' || !changes.config) return;
+  await syncPageScript();
+  const tabs = await chrome.tabs.query({});
+  await Promise.allSettled(tabs.filter(tab => Number.isInteger(tab.id)).map(tab =>
+    chrome.tabs.sendMessage(tab.id, { type:'POLICY_CHANGED' })));
+});
+
+function trustedExtensionPage(sender) {
+  return sender?.id === chrome.runtime.id &&
+    ['options.html','live.html','suite.html'].some(path => sender.url?.split(/[?#]/)[0] === chrome.runtime.getURL(path));
+}
+
+function skipPage(url, cfg, tabId) {
+  if (!cfg.enabled || isCompatibilityBypassHost(url.hostname) || suiteOrigins(cfg.suite).includes(url.origin)) return true;
+  const base = getBaseDomain(url.hostname);
+  if (cfg.whitelist.some(entry => getBaseDomain(hostFromOrigin(entry)) === base)) return true;
+  if (cfg.tabWhitelist?.[tabId]?.includes(url.origin)) return true;
+  const path = url.origin + url.pathname.replace(/\/?$/, '/');
+  return [...cfg.whitelistPaths, ...(cfg.tabWhitelistPaths?.[tabId] || [])].some(entry => {
+    try { return path.startsWith(normalizePathKey(entry).replace(/\/?$/, '/')); }
+    catch { return false; }
+  });
+}
+
+// page.js is registered with the browser so that it runs before any page code. Protection off
+// removes it. Excepted sites are left out, so they never see it at all.
+function excludedPages(cfg) {
+  const site = host => (/^[\d.]+$|^\[/.test(host) ? `*://${host}/*` : `*://*.${host}/*`);
+  const out = COMPATIBILITY_BYPASS_DOMAINS.map(site);
+  for (const entry of cfg.whitelist) {
+    const host = getBaseDomain(hostFromOrigin(entry));
+    if (host) out.push(site(host));
+  }
+  for (const origin of suiteOrigins(cfg.suite)) out.push(`${origin}/*`);
+  for (const entry of cfg.whitelistPaths) {
+    try {
+      const url = new URL(entry), path = url.pathname.replace(/\/$/, '').replace(/\*/g, '%2A');
+      out.push(`${url.origin}${path}/*`);
+      if (path) out.push(`${url.origin}${path}`, `${url.origin}${path}?*`);
+    } catch {}
+  }
+  return [...new Set(out)].sort();
+}
+let pageScriptSync = Promise.resolve();
+function syncPageScript() {
+  const run = async () => {
+    const cfg = await getConfig();
+    const [current] = await chrome.scripting.getRegisteredContentScripts({ ids:['page'] });
+    if (!cfg.enabled) {
+      if (current) await chrome.scripting.unregisterContentScripts({ ids:['page'] });
+      return;
+    }
+    const excludeMatches = excludedPages(cfg);
+    if (current && JSON.stringify([...(current.excludeMatches || [])].sort()) === JSON.stringify(excludeMatches)) return;
+    const script = {
+      id:'page', js:['page.js'], matches:['<all_urls>'], excludeMatches, world:'MAIN',
+      runAt:'document_start', allFrames:true, matchOriginAsFallback:true, persistAcrossSessions:true
+    };
+    if (current) await chrome.scripting.updateContentScripts([script]);
+    else await chrome.scripting.registerContentScripts([script]);
+  };
+  const next = pageScriptSync.then(run);
+  pageScriptSync = next.catch(error => console.error('Cannot register page protection', error));
+  return next;
+}
+void syncPageScript();
+
+function pageUrl(sender) {
+  // Blank and generated frames carry the origin of the page that made them.
+  for (const value of [sender.url, sender.origin, sender.tab.url]) {
+    try { const url = new URL(value); if (/^(https?|file):$/.test(url.protocol)) return url; } catch {}
+  }
+  throw new Error('No page address');
+}
+async function pagePolicy(sender) {
+  const url = pageUrl(sender);
+  const cfg = await getConfig();
+  let enabled = !skipPage(url, cfg, sender.tab.id);
+  // Everything inside an excepted site follows that site.
+  if (enabled && sender.frameId !== 0) try { enabled = !skipPage(new URL(sender.tab.url), cfg, sender.tab.id); } catch {}
+  const modules = {};
+  for (const name of ['canvasNoise','audioNoise','webglNoise','perfQuantize','navigatorClamp','timezone','storageHygiene']) {
+    modules[name] = cfg.modules[name] !== false;
+  }
+  const policy = { enabled, mode:cfg.mode, modules };
+  // A positive list. Suite, wallet, labels, XML and disabled bindings stay here.
+  if (enabled) Object.assign(policy, {
+    loggingEnabled:cfg.loggingEnabled, auditMode:cfg.auditMode,
+    denyHosts:[...cfg.denyHosts, 'www.google-analytics.com', 'analytics.google.com'],
+    whitelist:cfg.whitelist, whitelistPaths:cfg.whitelistPaths, blacklist:cfg.blacklist, blacklistPaths:cfg.blacklistPaths,
+    defunctNames:(cfg.modules.poisonConfig.defunctNames || []).filter(name => typeof name === 'string' && name.trim()).map(name => name.trim()),
+    benjiEndpoints:cfg.benjiEndpoints.filter(b => b.enabled).map(({ endpoint, poisoning }) => ({ endpoint, poisoning })),
+    seed:await hmacHex(await getOrCreateSecret(), url.origin)
+  });
+  return { ok:true, policy };
+}
+
+// Serialize only the consumption of a prepared plan, never the network operation.
+let consumingPlan = Promise.resolve();
+function takePublishPlan(key) {
+  const take = async () => {
+    const stored = await chrome.storage.session.get(key);
+    if (stored[key]) await chrome.storage.session.remove(key);
+    return stored[key];
+  };
+  const next = consumingPlan.then(take, take);
+  consumingPlan = next.then(() => undefined, () => undefined);
+  return next;
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   (async () => {
+    if (!trustedExtensionPage(sender)) {
+      const page = sender?.id === chrome.runtime.id && Number.isInteger(sender.tab?.id);
+      if (page && message?.type === 'GET_PAGE_POLICY') {
+        sendResponse(await pagePolicy(sender));
+        return;
+      }
+      if (!page || message?.type !== 'POISONED_EVENT') throw new Error('Only the extension interface can do this');
+    }
     if (message?.type === 'GET_CONFIG') {
       sendResponse({ ok: true, config: await getConfig(), identity: await getBrowserIdentity() });
       return;
@@ -1244,22 +1398,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sendResponse({ ok: true, source: response.source, localError: response.localError || '', records });
       return;
     }
-    if (message?.type === 'GET_PER_ORIGIN_KEY') {
-      const secret = await getOrCreateSecret();
-      const origin = message.origin || (sender?.url ? new URL(sender.url).origin : 'about:blank');
-      const key = await hmacHex(secret, origin);
-      sendResponse({ ok: true, key });
-      return;
-    }
     if (message?.type === 'SET_CONFIG') {
       const current = await getConfig();
       const next = { ...current, ...(message.config||{}) };
       // Deep-merge modules
       next.modules = { ...current.modules, ...((message.config||{}).modules||{}) };
+      next.modules.poisonConfig = { ...current.modules.poisonConfig, ...message.config?.modules?.poisonConfig };
       // Normalize booleans
       if (typeof next.enabled !== 'boolean') next.enabled = current.enabled;
       if (typeof next.loggingEnabled !== 'boolean') next.loggingEnabled = current.loggingEnabled;
       if (typeof next.auditMode !== 'boolean') next.auditMode = current.auditMode;
+      if (message.config?.loggingEnabled === false) next.auditMode = false;
       if (next.auditMode) next.loggingEnabled = true;
       if (!next.loggingEnabled) next.auditMode = false;
       // Preserve denyHosts and whitelist unless explicitly provided
@@ -1275,6 +1424,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       next.suite = normalizeSuiteConfig({ ...current.suite, ...((message.config||{}).suite || {}) });
       // Persist new config
       await chrome.storage.local.set({ config: next });
+      await syncPageScript();
       // A logging transition always starts from an empty, unambiguous activity state.
       try {
         if (current.enabled !== next.enabled || current.loggingEnabled !== next.loggingEnabled) await clearActivityLogs();
@@ -1333,6 +1483,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         if (host) { hexact.add(host.toLowerCase()); }
         cfg.whitelistExactHosts = Array.from(hexact).sort();
         await chrome.storage.local.set({ config: cfg });
+        await syncPageScript();
         try { await syncDnrAllowlist(cfg); } catch {}
         sendResponse({ ok: true, whitelist: cfg.whitelist });
       } catch (e) { sendResponse({ ok:false, error: String(e&&e.message||e) }); }
@@ -1348,6 +1499,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         set.add(norm);
         cfg.blacklist = Array.from(set).sort();
         await chrome.storage.local.set({ config: cfg });
+        await syncPageScript();
         try { await syncDnrBlacklist(cfg); } catch {}
         sendResponse({ ok: true, blacklist: cfg.blacklist });
       } catch (e) { sendResponse({ ok:false, error: String(e&&e.message||e) }); }
@@ -1362,6 +1514,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         set.add(path);
         cfg.whitelistPaths = Array.from(set).sort();
         await chrome.storage.local.set({ config: cfg });
+        await syncPageScript();
         try { await syncDnrAllowlist(cfg); } catch {}
         sendResponse({ ok: true, whitelistPaths: cfg.whitelistPaths });
       } catch (e) { sendResponse({ ok:false, error: String(e&&e.message||e) }); }
@@ -1376,6 +1529,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         set.add(path);
         cfg.blacklistPaths = Array.from(set).sort();
         await chrome.storage.local.set({ config: cfg });
+        await syncPageScript();
         try { await syncDnrBlacklist(cfg); } catch {}
         sendResponse({ ok: true, blacklistPaths: cfg.blacklistPaths });
       } catch (e) { sendResponse({ ok:false, error: String(e&&e.message||e) }); }
@@ -1385,13 +1539,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const origin = String(message.origin||'').trim();
       try {
         const cfg = await getConfig();
-        cfg.whitelist = (cfg.whitelist||[]).filter(o => o !== origin);
-        // Remove exact host as well
-        const host = hostFromOrigin(origin);
-        if (host) {
-          cfg.whitelistExactHosts = (cfg.whitelistExactHosts||[]).filter(h => h !== host.toLowerCase());
-        }
+        const base = normalizeOriginToBase(origin);
+        cfg.whitelist = (cfg.whitelist||[]).filter(o => o !== origin && o !== base);
+        // Adding an exception also recorded the exact host, such as www. Leave none of them behind.
+        const site = getBaseDomain(hostFromOrigin(origin));
+        cfg.whitelistExactHosts = (cfg.whitelistExactHosts||[]).filter(host => getBaseDomain(host) !== site);
         await chrome.storage.local.set({ config: cfg });
+        await syncPageScript();
         try { await syncDnrAllowlist(cfg); } catch {}
         sendResponse({ ok: true, whitelist: cfg.whitelist });
       } catch (e) { sendResponse({ ok:false, error: String(e&&e.message||e) }); }
@@ -1403,6 +1557,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const cfg = await getConfig();
         cfg.blacklist = (cfg.blacklist||[]).filter(o => o !== origin);
         await chrome.storage.local.set({ config: cfg });
+        await syncPageScript();
         try { await syncDnrBlacklist(cfg); } catch {}
         sendResponse({ ok: true, blacklist: cfg.blacklist });
       } catch (e) { sendResponse({ ok:false, error: String(e&&e.message||e) }); }
@@ -1414,6 +1569,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const cfg = await getConfig();
         cfg.whitelistPaths = (cfg.whitelistPaths||[]).filter(p => p !== path);
         await chrome.storage.local.set({ config: cfg });
+        await syncPageScript();
         try { await syncDnrAllowlist(cfg); } catch {}
         sendResponse({ ok: true, whitelistPaths: cfg.whitelistPaths });
       } catch (e) { sendResponse({ ok:false, error: String(e&&e.message||e) }); }
@@ -1425,6 +1581,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const cfg = await getConfig();
         cfg.blacklistPaths = (cfg.blacklistPaths||[]).filter(p => p !== path);
         await chrome.storage.local.set({ config: cfg });
+        await syncPageScript();
         try { await syncDnrBlacklist(cfg); } catch {}
         sendResponse({ ok: true, blacklistPaths: cfg.blacklistPaths });
       } catch (e) { sendResponse({ ok:false, error: String(e&&e.message||e) }); }
@@ -1464,28 +1621,20 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
     if (message?.type === 'WIPE_DATA') {
       try {
-        const types = Array.isArray(message.types) ? message.types : [];
-        const preset = String(message.preset||'').toLowerCase();
-        let since = 0;
-        const now = Date.now();
-        if (Number.isFinite(message.sinceMs)) {
-          since = Math.max(0, Number(message.sinceMs));
-        } else if (preset) {
-          const H = 60*60*1000, D = 24*H, W = 7*D, M = 30*D;
-          if (preset === 'hour') since = now - H;
-          else if (preset === 'day' || preset === '24h') since = now - D;
-          else if (preset === 'week') since = now - W;
-          else if (preset === 'month') since = now - M;
-          else if (preset === 'forever' || preset === 'all') since = 0;
-        }
+        const types = message.types;
+        const allowed = ['history','downloads','cookies','cache','cacheStorage','localStorage','indexedDB','serviceWorkers','fileSystems','formData'];
+        const hours = { hour:1, day:24, week:168, month:720, all:0 };
+        if (!Array.isArray(types) || !types.length || !types.every(t => allowed.includes(t)) ||
+            !Object.hasOwn(hours, message.preset) || message.confirmed !== true) throw new Error('Review the selected data and time range first.');
+        const since = message.preset === 'all' ? 0 : Date.now() - hours[message.preset] * 3600000;
         const removal = {};
         for (const t of types) { removal[String(t)] = true; }
-        const originTypes = { unprotectedWeb: true, protectedWeb: true, extension: false }; 
+        const originTypes = { unprotectedWeb: true, protectedWeb: false, extension: false }; 
         await chrome.browsingData.remove({ since, originTypes }, removal);
         const cfg = await getConfig();
-        if (cfg.loggingEnabled) {
+        if (cfg.enabled && cfg.loggingEnabled) {
           const entry = { ts: Date.now(), type: 'wipe', action: 'browsingData.remove', ruleId: 'wipe', request: { endpointId: 'endpoint:not-applicable', sourceId: 'source:not-applicable', method: types.join(',') } };
-          try { await pushRecent(entry); broadcastLiveEvent(entry); } catch {}
+          await inOrder(async () => { await pushRecent(entry); broadcastLiveEvent(entry); });
         }
         sendResponse({ ok: true, wiped: Object.keys(removal), since });
       } catch (e) {
@@ -1507,51 +1656,58 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
     if (message?.type === 'GET_COMPARISON') {
       const cfg = await getConfig();
-      if (!cfg.loggingEnabled) { sendResponse({ ok: false, error: 'logging_disabled' }); return; }
+      if (!cfg.enabled || !cfg.loggingEnabled) { sendResponse({ ok: false, error: 'logging_disabled' }); return; }
       const comparison = await getComparison(String(message.comparisonId || ''));
       sendResponse(comparison ? { ok: true, comparison } : { ok: false, error: 'comparison_expired' });
       return;
     }
     if (message?.type === 'RESOLVE_EPHEMERAL_ENDPOINT') {
       const cfg = await getConfig();
-      if (!cfg.loggingEnabled) { sendResponse({ ok: false, error: 'logging_disabled' }); return; }
+      if (!cfg.enabled || !cfg.loggingEnabled) { sendResponse({ ok: false, error: 'logging_disabled' }); return; }
       const endpoint = await getEndpoint(message.endpointId);
       sendResponse(endpoint ? { ok: true, endpoint } : { ok: false, error: 'endpoint_expired' });
       return;
     }
     if (message?.type === 'POISONED_EVENT') {
-      // Count and store a concise log of page-world poisoning events (no personal data)
-      const cfg = await getConfig();
-      if (!cfg.enabled || !cfg.loggingEnabled) { sendResponse({ ok: true, logged: false }); return; }
-      await countThreat();
-      await updateBadge();
-      const ev = message.event || {};
-      const comparisonId = (ev.beforePreview || ev.afterPreview) ? crypto.randomUUID() : '';
-      if (comparisonId) {
-        await rememberComparison(comparisonId, {
-          before: typeof ev.beforePreview === 'string' ? ev.beforePreview.slice(0, 16384) : '',
-          after: typeof ev.afterPreview === 'string' ? ev.afterPreview.slice(0, 16384) : ''
-        });
-      }
-      const entry = {
-        ts: Date.now(),
-        type: 'poison',
-        action: ev.action || 'poison',
-        ruleId: ev.ruleId ? String(ev.ruleId) : 'poison',
-        comparisonId,
-        request: await privateRequestDescriptor(
-          ev.url || '',
-          ev.initiator || (sender && sender.url) || '',
-          ev.method || 'N/A'
-        )
-      };
-      try { const tabId = sender?.tab?.id; if (typeof tabId === 'number') entry.tabId = tabId; } catch {}
-      await pushRecent(entry);
-      // Per-tab increment (if enabled)
-      try { const tabId = sender?.tab?.id; if (typeof tabId === 'number') { await incTabThreat(tabId); } } catch {}
-      // Broadcast to live subscribers
-      try { broadcastLiveEvent(entry); } catch {}
-      sendResponse({ ok: true });
+      await inOrder(async () => {
+        // Page events are diagnostics, never authority. Limit persisted fields to fixed values.
+        const ev = message.event || {};
+        if (!['modify','suppress','audit','benji_modify','benji_audit','unchanged'].includes(ev.action) ||
+            typeof ev.url !== 'string' || ev.url.length > 16384) throw new Error('Invalid activity');
+        const page = pageUrl(sender).href;
+        const endpoint = new URL(ev.url, page);
+        if (!['https:', 'http:', 'ws:', 'wss:'].includes(endpoint.protocol)) throw new Error('Invalid activity URL');
+        const cfg = await getConfig();
+        if (!cfg.enabled || !cfg.loggingEnabled) { sendResponse({ ok: true, logged: false }); return; }
+        await countThreat();
+        await updateBadge();
+
+        const comparisonId = (ev.beforePreview || ev.afterPreview) ? crypto.randomUUID() : '';
+        if (comparisonId) {
+          await rememberComparison(comparisonId, {
+            before: typeof ev.beforePreview === 'string' ? ev.beforePreview.slice(0, 16384) : '',
+            after: typeof ev.afterPreview === 'string' ? ev.afterPreview.slice(0, 16384) : ''
+          });
+        }
+        const entry = {
+          ts: Date.now(),
+          type: 'poison',
+          action: ev.action || 'poison',
+          ruleId: ev.action.startsWith('benji_') ? 'benji_endpoint' : 'poison',
+          comparisonId,
+          request: await privateRequestDescriptor(
+            endpoint.href, page,
+            ['GET','POST','PUT','DELETE','HEAD','PATCH','OPTIONS','fetch','xhr','beacon','ws'].includes(ev.method) ? ev.method : 'N/A'
+          )
+        };
+        try { const tabId = sender?.tab?.id; if (typeof tabId === 'number') entry.tabId = tabId; } catch {}
+        await pushRecent(entry);
+        // Per-tab increment (if enabled)
+        try { const tabId = sender?.tab?.id; if (typeof tabId === 'number') { await incTabThreat(tabId); } } catch {}
+        // Broadcast to live subscribers
+        try { broadcastLiveEvent(entry); } catch {}
+        sendResponse({ ok: true });
+      });
       return;
     }
     
