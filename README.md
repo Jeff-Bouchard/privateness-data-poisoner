@@ -1,4 +1,4 @@
-# PrivateNESS 0.23.1
+# PrivateNESS 0.23.2
 
 Protection runs before a page's own code, in every frame. Your settings never enter the page: `page.js`, in the page, asks `content.js`, on the extension's side, what to do with one request at a time and receives only that answer. The scripting permission is used to register `page.js` with the browser.
 
@@ -40,7 +40,8 @@ If a screen or artifact displays simulated content, it must be clearly labeled D
 
 - Removes common tracking parameters with DNR rules and link sanitation.
 - Blocks many known analytics beacons and pixels.
-- Protects a page from its first line, including blank, generated and third-party frames, and workers a page builds from its own text. Requests with a body that a page sends in its first moments wait briefly for your rules.
+- Protects a page from its first line, including blank, generated and third-party frames, and workers a page builds from its own text. Requests with a body (`fetch`, `XMLHttpRequest`, `sendBeacon`) and WebSocket text that a page sends in its first moments wait for your rules, however slow the computer is. Forms, addresses and binary WebSocket messages do not wait.
+- Notices when the browser has lost the script that protects pages: registers it again and loads the page once more. If that does not help, the icon shows `!`.
 - Keeps your exceptions, blocked sites and Benji addresses out of the page, where a site could read them.
 - Applies screen geometry first. Every transformed payload receives a deterministic synthetic resolution that is guaranteed not to equal any resolution observed in that original payload.
 - Presents a coherent blend-in identity across Navigator fields, payload browser fields, WebGL vendor/renderer strings, User-Agent Client Hints, and wired Benji endpoint request headers. The synthetic client is the most common plausible one in the target population, never a rare or legacy one: anonymity is the size of the crowd you are inside, so a near-extinct identity would shrink the anonymity set toward one. Low-entropy client hints are set to values consistent with the advertised User-Agent rather than removed, because a Chromium client that sends no `sec-ch-ua` is rarer than one that sends the ordinary values.
@@ -170,6 +171,9 @@ PrivateNESS deliberately stays inside that boundary. A native capture layer, com
 
 - A determined site can still work out that something is protecting you. It cannot read your settings or the extension's address.
 - Workers loaded from an address, shared workers and service workers still show the real time zone and hardware.
+- A page can open a pop-up of its own site and, from there, ask how a given address would be treated. It gets no list. Frames give no such answer.
+- A frame that comes back from another site shows the real values until the first text of its page arrives.
+- A frame put in through `select.options[0] = …` shows the real values until the page's script pauses. Browsers let nobody step in there. All other ways to insert a frame are covered.
 - Style sheets can still measure the real screen and pixel ratio.
 - The page's language, system and time zone are changed, but ordinary requests carry the browser's real language and system. Set Brave to English (United States) to make the language agree. On Linux and macOS the system does not agree.
 - The extension uses the current Chromium major version on selected surfaces and targets a Windows-like profile. Browser and operating system differences can remain visible.

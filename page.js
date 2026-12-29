@@ -10,7 +10,11 @@
     on: EventTarget.prototype.addEventListener, off: EventTarget.prototype.removeEventListener,
     emit: EventTarget.prototype.dispatchEvent,
     detail: Object.getOwnPropertyDescriptor(CustomEvent.prototype, 'detail').get,
-    text: Function.prototype.toString, setTimeout
+    UIEvent, view: Object.getOwnPropertyDescriptor(UIEvent.prototype, 'view').get, number: Object.getOwnPropertyDescriptor(UIEvent.prototype, 'detail').get,
+    MutationObserver, frames: Object.getOwnPropertyDescriptor(window, 'length').get,
+    ownerDocument: Object.getOwnPropertyDescriptor(Node.prototype, 'ownerDocument').get, defaultView: Object.getOwnPropertyDescriptor(Document.prototype, 'defaultView').get,
+    text: Function.prototype.toString, setTimeout, realm: Object.getPrototypeOf,
+    scheduler: window.scheduler, postTask: window.Scheduler?.prototype.postTask, nextFrame: window.requestAnimationFrame
   };
   const emit = (name, value) => apply(Native.emit, window, [new Native.CustomEvent(name, { detail: stringify(value) })]);
   const listen = (name, fn) => apply(Native.on, window, [name, event => fn(parse(apply(Native.detail, event, [])))]);
@@ -42,8 +46,8 @@
 
   const state = { on: true, ready: false, mode: 'strict', modules: {} };
   let settle;
+  // Until the user's rules are here, whatever could carry data waits. There is no time limit: without rules nothing leaves.
   const ready = new Native.Promise(resolve => { settle = resolve; });
-  apply(Native.setTimeout, window, [() => settle(), 2000]);
   listen(channel + 's', next => {
     state.on = next.on; state.mode = next.mode; state.modules = next.modules;
     state.ready = true;
@@ -383,6 +387,7 @@
       const pairs = [];
       for (const [key, value] of body) pairs.push([key, typeof value === 'string' ? value : null]);
       const reply = ask({ ...question, q: 'rewrite', pairs });
+      if (reply?.failed) return { url: question.url, body: kind === 'text' ? '' : undefined };
       if (!reply?.changed) return { url: reply?.url || question.url, body };
       const out = new Native.FormData();
       let i = 0;
@@ -395,6 +400,7 @@
     const text = kind === 'text' ? body : kind === 'params' ? body.toString() : kind === 'bytes' ? readBytes(body) : null;
     const reply = ask({ ...question, q: 'rewrite', text, unread: kind !== '' && text === null,
       type: question.type || (kind === 'params' ? 'application/x-www-form-urlencoded' : '') });
+    if (reply?.failed) return { url: question.url, body: kind === 'text' ? '' : undefined };
     if (!reply?.changed) return { url: reply?.url || question.url, body };
     return { url: reply.url, body: kind === 'params' ? new Native.URLSearchParams(reply.text) : kind === 'bytes' ? new Native.TextEncoder().encode(reply.text) : reply.text };
   };
@@ -404,7 +410,7 @@
     return { url: out.url, body: out.body === text || out.body === blob ? blob : new Native.Blob([out.body], { type: blob.type }) };
   };
 
-  function requests(g) {
+  function requests(g, state, active) {
     const method = (owner, name, body) => {
       const old = owner && Object.getOwnPropertyDescriptor(owner, name);
       if (!old || typeof old.value !== 'function') return;
@@ -422,8 +428,8 @@
       let verdict = first.verdict;
       // Copied before any wait, because the page may reuse its own objects.
       const req = new Request(input instanceof Request ? input.clone() : input, init);
-      if (verdict === 'wait') { await ready; verdict = ask({ q: 'check', url, kind: 'fetch', hasBody: true }) || 'pass'; }
-      if (verdict === 'wait' || verdict === 'pass' || verdict === 'audit') return apply(native, self, [req]);
+      if (verdict === 'wait') { await ready; verdict = ask({ q: 'check', url, kind: 'fetch', hasBody: true }); }
+      if (verdict === 'pass' || verdict === 'audit') return apply(native, self, [req]);
       const plain = {
         method: req.method, headers: new Headers(req.headers), mode: req.mode === 'navigate' ? 'same-origin' : req.mode, credentials: req.credentials,
         cache: req.cache, redirect: req.redirect, referrer: req.referrer, referrerPolicy: req.referrerPolicy,
@@ -475,7 +481,7 @@
       if (!state.on || !call?.url) return apply(native, self, args);
       const later = work => { work.then(next => {
         if (info(self) === call && self.readyState === 1) apply(native, self, [next]);
-      }, () => { if (info(self) === call && self.readyState === 1) apply(native, self, args); }); };
+      }, () => { if (info(self) === call && self.readyState === 1) apply(native, self, []); }); };
       const run = verdict => {
         if (verdict === 'suppress') return { body: undefined };
         if (verdict !== 'poison') return { body };
@@ -489,7 +495,9 @@
         later(ready.then(() => { const out = run(check()); return out.later || out.body; }));
         return undefined;
       }
-      if (!verdict || verdict === 'pass' || verdict === 'wait' || verdict === 'audit') return apply(native, self, args);
+      // The page wants its answer now and the rules are not here yet: the request fails, as it does without a connection.
+      if (verdict === 'wait') throw new g.DOMException(`Failed to execute 'send' on 'XMLHttpRequest': Failed to load '${call.url}'.`, 'NetworkError');
+      if (!verdict || verdict === 'pass' || verdict === 'audit') return apply(native, self, args);
       const out = run(verdict);
       if (out.later) { later(out.later); return undefined; }
       return apply(native, self, [out.body]);
@@ -511,16 +519,32 @@
       const check = () => ask({ q: 'check', url, kind: 'beacon', hasBody: true });
       const verdict = check();
       if (verdict !== 'wait') return run(verdict);
-      ready.then(() => { const next = check(); run(next === 'wait' ? 'pass' : next); });
+      ready.then(() => { run(check()); });
       return true;
     });
 
     const socketUrl = g.WebSocket && Object.getOwnPropertyDescriptor(g.WebSocket.prototype, 'url').get;
+    const queues = new WeakMap();
+    const queueOf = queues.get.bind(queues), setQueue = queues.set.bind(queues);
     method(g.WebSocket?.prototype, 'send', (native, self, args) => {
-      if (!state.on || typeof args[0] !== 'string') return apply(native, self, args);
+      if (!state.on || args.length === 0) return apply(native, self, args);
       const url = apply(socketUrl, self, []);
-      if (ask({ q: 'check', url, kind: 'ws', hasBody: false }) !== 'poison') return apply(native, self, args);
-      return apply(native, self, [rewrite({ url, kind: 'ws', method: 'ws', type: 'application/json' }, args[0], 'text').body]);
+      const check = () => ask({ q: 'check', url, kind: 'ws', hasBody: true });
+      const send = () => {
+        if (typeof args[0] !== 'string' || check() !== 'poison') return apply(native, self, args);
+        return apply(native, self, [rewrite({ url, kind: 'ws', method: 'ws', type: 'application/json' }, args[0], 'text').body]);
+      };
+      const queue = queueOf(self);
+      if (!queue && (typeof args[0] !== 'string' || check() !== 'wait')) return send();
+      if (self.readyState !== 1) return apply(native, self, args); // the browser's own error
+      // In the order in which the page sent them
+      if (queue) queue.push(send);
+      else {
+        const waiting = [send];
+        setQueue(self, waiting);
+        ready.then(() => { setQueue(self, undefined); for (const next of waiting) try { next(); } catch {} });
+      }
+      return undefined;
     });
 
     // Common tracker keys in page storage
@@ -571,19 +595,102 @@
       Object.defineProperty(g, 'Worker', { ...Object.getOwnPropertyDescriptor(g, 'Worker'), value: Fake });
     }
 
-    // An iframe with an address has an empty window for a moment, before its own copy of this script
-    // runs. Prepare that window when the page reaches for it.
-    for (const name of ['contentWindow', 'contentDocument']) {
-      const old = Object.getOwnPropertyDescriptor(g.HTMLIFrameElement.prototype, name);
+    // An iframe or a new window with an address is empty for a moment, before its own copy of this
+    // script runs. The page can reach it by element, by number or by name, so it is prepared before
+    // the page's next line. Whatever can put a frame into a document is followed by a look for new ones.
+    for (const [owner, name] of [['HTMLIFrameElement', 'contentWindow'], ['HTMLIFrameElement', 'contentDocument'], ['HTMLObjectElement', 'contentWindow'],
+      ['HTMLObjectElement', 'contentDocument'], ['HTMLFrameElement', 'contentWindow'], ['HTMLFrameElement', 'contentDocument']]) {
+      const old = g[owner] && Object.getOwnPropertyDescriptor(g[owner].prototype, name);
+      if (!old?.get) continue;
       const get = Object.getOwnPropertyDescriptor({ get [name]() {
         const value = apply(old.get, this, []);
-        try { if (value) install(name === 'contentWindow' ? value : value.defaultView); } catch {}
+        try { if (value) prepare(name === 'contentWindow' ? value : value.defaultView); } catch {}
         return value;
       } }, name).get;
       hide(get, `get ${name}`);
-      Object.defineProperty(g.HTMLIFrameElement.prototype, name, { ...old, get });
+      Object.defineProperty(g[owner].prototype, name, { ...old, get });
     }
+    method(g, 'open', (native, self, args) => {
+      const value = apply(native, self ?? g, args);
+      if (value) prepare(value);
+      return value;
+    });
+    const inserts = /^(append|prepend|before|after|replaceWith)(HTMLUnsafe|HTML)?$|^set(HTMLUnsafe|HTML)$|^(appendChild|insertBefore|replaceChild|replaceChildren|moveBefore|insertAdjacentElement|insertAdjacentHTML|insertNode|surroundContents|execCommand|add)$/;
+    const setters = /^(innerHTML|outerHTML|body|caption|tHead|tFoot)$/;
+    for (const owner of ['Node', 'Element', 'HTMLElement', 'CharacterData', 'DocumentType', 'Document', 'DocumentFragment', 'ShadowRoot', 'Range',
+      'HTMLTableElement', 'HTMLSelectElement', 'HTMLOptionsCollection']) {
+      const proto = g[owner]?.prototype;
+      if (!proto) continue;
+      for (const [name, old] of Object.entries(Object.getOwnPropertyDescriptors(proto))) {
+        if (inserts.test(name)) method(proto, name, (native, self, args) => {
+          try { return apply(native, self, args); } finally { look(g, self); }
+        });
+        else if (old.set && setters.test(name)) {
+          const set = Object.getOwnPropertyDescriptor({ set [name](value) {
+            try { apply(old.set, this, [value]); } finally { look(g, this); }
+          } }, name).set;
+          hide(set, `set ${name}`);
+          Object.defineProperty(proto, name, { ...old, set });
+        }
+      }
+    }
+    // A script inside the written text runs before write() returns, so the text goes in in pieces that end before each script.
+    for (const name of ['write', 'writeln']) method(g.Document?.prototype, name, (native, self, args) => {
+      try {
+        const text = args.every(part => typeof part === 'string') && !g.trustedTypes?.defaultPolicy ? args.join('') : '';
+        if (!/<(?:iframe|frame|object|embed)\b/i.test(text)) return apply(native, self, args);
+        const parts = text.split(/(?=<script\b)/i);
+        parts.forEach((part, at) => { apply(at === parts.length - 1 ? native : g.Document.prototype.write, self, [part]); look(g, self); });
+      } finally { look(g, self); }
+    });
   }
+
+  // The same window object goes on to the next page of a frame, with everything in it new. What stays and cannot
+  // be exchanged by a page is the prototype of one such set, so that is what is remembered.
+  const known = new WeakSet();
+  const isKnown = known.has.bind(known), markKnown = known.add.bind(known);
+  const prepare = g => {
+    try {
+      const realm = Native.realm(g);
+      if (!realm || isKnown(realm)) return; // null for another site
+      markKnown(realm);
+      if (!install(g)) return;
+      except(g, false);
+      apply(Native.on, g, ['pagehide', () => soon(g), true]);
+      if (g.parent === g || !within(g)) return;
+      // From here on the page may have changed this window. content.js is told, so that nothing is said in it.
+      apply(Native.emit, window, [new Native.UIEvent(channel + 'f', { view: g })]);
+    } catch {} // another site
+  };
+  const within = g => { for (let up = g; up !== up.parent;) if ((up = up.parent) === window) return true; return false; };
+  // A frame or pop-up is leaving its page. The next one is there after this task, and its own copy of this script
+  // only runs when the first of its text arrives. So this comes before anything else the browser has to do.
+  const leaving = new Set();
+  const flush = () => { if (leaving.size) for (const g of [...leaving]) { leaving.delete(g); prepare(g); } };
+  const soon = g => {
+    leaving.add(g);
+    if (Native.postTask) apply(Native.postTask, Native.scheduler, [flush, { priority: 'user-blocking' }]);
+    else apply(Native.setTimeout, window, [flush, 0]);
+    apply(Native.nextFrame, window, [flush]);
+  };
+  const sweep = g => {
+    try { for (let i = apply(Native.frames, g, []) - 1; i >= 0; i--) prepare(g[i]); } catch {}
+  };
+  const look = (g, self) => {
+    sweep(g);
+    try {
+      const view = apply(Native.defaultView, apply(Native.ownerDocument, self, []) ?? self, []);
+      if (view && view !== g) sweep(view);
+    } catch { try { for (let up = g; up !== up.parent;) sweep(up = up.parent); } catch {} }
+  };
+  // Frames written in the page itself: this runs before the page's next script.
+  const watch = g => { new Native.MutationObserver(() => sweep(g)).observe(g.document, { childList: true, subtree: true }); sweep(g); };
+  const excepted = new WeakMap();
+  const isExcepted = excepted.get.bind(excepted), except = excepted.set.bind(excepted);
+  // The frame's own page has arrived in a window prepared here, or the user has excepted that page.
+  apply(Native.on, window, [channel + 'n', event => watch(apply(Native.view, event, []))]);
+  apply(Native.on, window, [channel + 'b', event => soon(apply(Native.view, event, []))]);
+  apply(Native.on, window, [channel + 't', event => except(apply(Native.view, event, []), apply(Native.number, event, []) === 1)]);
 
   // Functions replaced above describe themselves as the browser's own.
   const hidden = new WeakMap();
@@ -592,19 +699,26 @@
   const done = new WeakSet();
   const isDone = done.has.bind(done), markDone = done.add.bind(done);
   function install(g) {
-    if (!g || isDone(g)) return;
-    if (g !== window && (!g.document || g.document.URL !== 'about:blank')) return; // throws for another site
-    markDone(g);
+    // A page that has begun has its own copy of this script, or the user has excepted it. (Throws for another site.)
+    if (!g || (g !== window && (!g.document || (g.document.URL !== 'about:blank' && g.document.documentElement)))) return false;
+    const realm = Native.realm(g);
+    if (isDone(realm)) return false;
+    markDone(realm);
     // Its own copy of this script already ran.
-    if (g !== window && !apply(Native.text, g.Function.prototype.toString, []).includes('[native code]')) return;
-    surface(g, persona, name => (name === 'screen' ? state.on : active(name)), () => state.mode);
+    if (g !== window && !apply(Native.text, g.Function.prototype.toString, []).includes('[native code]')) return false;
+    const here = g === window ? state : { get on() { return state.on && !isExcepted(g); }, get mode() { return state.mode; } };
+    const works = g === window ? active : name => here.on && active(name);
+    surface(g, persona, name => (name === 'screen' ? here.on : works(name)), () => here.mode);
     const shown = g.Function.prototype.toString;
-    requests(g);
+    requests(g, here, works);
     const fn = { toString() { return hiddenText(this) ?? apply(shown, this, []); } }.toString;
     hide(fn, 'toString');
     Object.defineProperty(g.Function.prototype, 'toString', { value: fn, writable: true, enumerable: false, configurable: true });
+    return true;
   }
   install(window);
+  markKnown(Native.realm(window));
+  watch(window);
   }
 })();
 //# sourceURL=native

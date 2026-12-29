@@ -1,8 +1,18 @@
-# PrivateNESS 0.23.1 quality report
+# PrivateNESS 0.23.2 quality report
 
-29 December 2026. Desktop, Manifest V3. 0.23.0 plus one change: protection does not depend on which of `content.js` and `page.js` the browser starts first.
+29 December 2026. Desktop, Manifest V3. 0.23.1 plus these changes: every new frame and pop-up is prepared before the page's next line, also when it changes pages; requests with a body wait for the rules without a time limit; nothing is said in a frame that a page may have changed; a lost page script is noticed and put back.
 
-**Verdict.** Ready to use from a separate browser profile. 15 of 16 tests pass in Chromium 159 on Linux, against Emercoin Core 0.8.6 and the real NESS Suite. The YouTube playback test could not run: YouTube asks this server to sign in, with or without the extension. Not submitted to a store.
+**Verdict.** Ready to use from a separate browser profile. 19 of 20 tests pass in Chromium 159 on Linux, against Emercoin Core 0.8.6 and the real NESS Suite. The YouTube playback test could not run: YouTube asks this server to sign in, with or without the extension. Not submitted to a store.
+
+## Checked for 0.23.2
+
+- `tests/frame-doors-verification.js`: 22 windows reached by element, number and name, and 10,230 tries with every method and setter the browser has. 34 of them can insert a frame; 33 show the presented values, one cannot be covered (see Still open). The same after a real restart of the browser.
+- `tests/next-page-verification.js`: frames and pop-ups looked at without pause, in nine ways, while they go on to a slow next page. No real value, also after a real restart.
+- `tests/lost-script-verification.js`: the script is taken away; it is put back and the page loaded once more. Pages without scripts and excepted pages are left alone.
+- An eavesdropper in the frames got no answer.
+- `tests/late-rules-verification.js`: the rules arrive after 4.5 seconds, after two failures. No request body and no WebSocket text leaves before that, in the page and in a frame.
+- 15 public sites with and without the extension: 11 load the same, 4 refuse this server either way. No new errors.
+- Speed: about 2 ms more per frame with an address than 0.23.1, and up to 3 µs more per inserted element.
 
 ## Checked for 0.23.1
 
@@ -50,6 +60,9 @@ RC1 tested publishing against a small program that imitated a wallet. Against Em
 
 - Workers loaded from an address, shared workers and service workers show the real time zone and hardware.
 - Ordinary requests carry the browser's real language and system. Setting Brave to English (United States) makes the language agree. On Linux and macOS the system does not agree with the Windows shown.
+- A pop-up of the page's own site can be used to ask how one address would be treated.
+- A frame that comes back from another site shows the real values until the first text of its page arrives.
+- A frame inserted through `select.options[0] = …` shows the real values until the page's script pauses.
 - Style sheets can measure the real screen and pixel ratio.
 - A determined site can tell that something is protecting the user.
 - Not run: Windows beyond the check above, live YouTube playback (it refuses this server), a Suite reached over the live Skywire mesh, publishing on the public Emercoin chain, Firefox for Android.

@@ -5,7 +5,8 @@
   // It follows the top site: every frame on a page agrees, and everyone using PrivateNESS there
   // shares it, so it does not single out one person.
   const topHost = (() => {
-    try { const a = location.ancestorOrigins; return new URL(a.length ? a[a.length - 1] : location.href).hostname; }
+    // A blank window that a page opened belongs to that page.
+    try { const a = location.ancestorOrigins; return new URL(a.length ? a[a.length - 1] : location.hostname || self.origin === 'null' ? location.href : self.origin).hostname; }
     catch { return location.hostname; }
   })();
   // Utility: fast PRF from hex key + string -> [0,1)
@@ -215,6 +216,25 @@
 
   // ---- Pair with page.js before the document has any content. A later greeting is not ours.
   let channel = '';
+  // page.js prepares the first, empty window of each frame, and the browser goes on using that window
+  // for the frame's page. By then the page around it may have changed it, so nobody is greeted there:
+  // it stays with whoever prepared it. The note is kept in this extension's world, where no page can see or set it.
+  const LENT = Symbol.for('privateness.lent');
+  const about = (name, view, detail = 0) => window.dispatchEvent(new UIEvent(channel + name, { view, detail }));
+  const host = Object.hasOwn(window, LENT) ? window[LENT] : null;
+  let led = false; // the page that came into this window brings its own rules
+  // This page makes room for another one in the same window. Someone who stays prepares that window: the page
+  // around it if possible, otherwise a pop-up, the page that opened this one, or a frame beside it.
+  const STAY = Symbol.for('privateness.stay'), stay = window[STAY] = new Set();
+  try { if (opener && window === top) opener[STAY]?.add(window); } catch {}
+  window.addEventListener('pagehide', () => {
+    const ask = view => { try { if (view !== window && view[LENT]) { view[LENT].leaving(window); return true; } } catch {} return false; };
+    const all = view => { if (ask(view)) return true; try { for (let i = 0; i < view.length; i++) if (all(view[i])) return true; } catch {} return false; };
+    for (let up = window; up !== up.parent;) if (ask(up = up.parent)) return;
+    for (const view of stay) if (ask(view)) return;
+    if (window !== top && all(top)) return;
+    try { if (top.opener) all(top.opener.top); } catch {}
+  }, true);
   const emit = (name, value) => window.dispatchEvent(new CustomEvent(name, { detail: JSON.stringify(value) }));
   const early = new MutationObserver(() => {});
   early.observe(document, { childList: true, subtree: true });
@@ -225,14 +245,20 @@
     if (!untouched) return;
     try { channel = JSON.parse(event.detail); } catch { return; }
     window.addEventListener(channel + 'q', question => {
-      let reply = null;
-      try { reply = respond(JSON.parse(question.detail)); } catch {}
+      // When something goes wrong here, the data does not leave as it was.
+      let reply = null, asked = null;
+      try { asked = JSON.parse(question.detail); reply = respond(asked); } catch { reply = asked?.q === 'check' ? 'suppress' : { failed: true }; }
       emit(channel + 'a', reply);
     });
+    const leaving = view => about('b', view);
+    window.addEventListener(channel + 'f', ({ view }) => {
+      view[LENT] = { arrived: () => about('n', view), follow: next => about('t', view, next.enabled ? 0 : 1), leaving };
+    });
+    window[LENT] = { arrived: () => about('n', window), follow: next => { led = true; policy = next; tell(); }, leaving };
     emit(channel + 'a', PAGE);
     tell();
   };
-  window.addEventListener('pn-pair', pair);
+  if (host) host.arrived(); else window.addEventListener('pn-pair', pair);
   setTimeout(() => { window.removeEventListener('pn-pair', pair); early.disconnect(); }, 0);
 
   // ---- Policy, from the service worker
@@ -241,7 +267,15 @@
   let refreshing = false;
   let pending = false;
   function tell() {
+    if (host && policy) host.follow(policy);
     if (channel && policy) emit(channel + 's', { on: policy.enabled, mode: policy.mode, modules: policy.modules });
+  }
+  function scriptsRun() {
+    if (!/^https?:$/.test(location.protocol) || !/html/.test(document.contentType)) return false;
+    // Where scripts are switched off, the browser reads what is inside <noscript> as elements.
+    const probe = document.createElement('div');
+    probe.innerHTML = '<noscript><i></i></noscript>';
+    return !probe.querySelector('i');
   }
   async function refresh() {
     pending = true;
@@ -251,8 +285,12 @@
       while (pending) {
         pending = false;
         const reply = await chrome.runtime.sendMessage({ type: 'GET_PAGE_POLICY' });
+        if (led) return;
         if (!reply?.ok) { cleanLinks = false; continue; }
+        const begins = !policy;
         policy = reply.policy;
+        // page.js runs before the first answer can be here. If it is missing now, the browser has lost it.
+        if (begins && policy.enabled && !channel && !host && window === top && scriptsRun()) void chrome.runtime.sendMessage({ type: 'PAGE_SCRIPT_MISSING' }).catch(() => {});
         cleanLinks = policy.enabled && !policy.auditMode;
         tell();
         if (cleanLinks && window === window.top) {
@@ -262,6 +300,8 @@
       }
     } catch { cleanLinks = false; }
     finally { refreshing = false; }
+    // Requests are waiting for the rules, so ask until they come.
+    if (!policy && chrome.runtime?.id) setTimeout(refresh, 250);
   }
   chrome.runtime.onMessage.addListener(message => {
     if (message?.type === 'POLICY_CHANGED') void refresh();
@@ -409,7 +449,7 @@
     return false;
   }
   function decide({ url, kind, hasBody }) {
-    if (!policy) return hasBody && kind !== 'ws' ? 'wait' : 'pass';
+    if (!policy) return hasBody ? 'wait' : 'pass';
     if (!policy.enabled || isCompatibilityBypassUrl(url)) return 'pass';
     // An exact rule the user armed goes before ordinary detection.
     const binding = benjiBindingForUrl(url);
@@ -732,6 +772,6 @@
     });
   }).observe(document, { subtree:true, childList:true });
   // After a restart of the browser page.js ran before us and is waiting to be called.
-  if (!channel) window.dispatchEvent(new CustomEvent('pn-here'));
+  if (!channel && !host) window.dispatchEvent(new CustomEvent('pn-here'));
   void refresh();
 })();
