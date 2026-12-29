@@ -1,6 +1,6 @@
 # PrivateNESS store review notes
 
-Updated 29 December 2026. Internal draft for 0.23.2. No submission has been made.
+Updated 29 December 2026. Internal draft for 0.23.3. No submission has been made.
 
 ## Listing draft
 

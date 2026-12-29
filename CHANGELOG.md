@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.23.3] - 2026-12-29
+
+- Workers from any address, shared workers, workers inside workers and sound worklets show the presented values. Their scripts find their own address and relative addresses as before.
+- What cannot be covered is not started: service workers, and workers on sites that forbid prepared ones. README, Limits, says what a site then lacks.
+- Please update: replace the files in the folder, press the reload arrow on the browser's extensions page, then reload open pages.
+- New test: `tests/worker-doors-verification.js`.
+
 ## [0.23.2] - 2026-12-29
 
 - A new frame or pop-up shows the presented values before the page's next line, however a page reaches it: by element, by number or by name. The same when it goes on to its next page. README, Limits, names the two exceptions.
