@@ -6,14 +6,14 @@ root=Path.cwd()
 out=root/'build'
 out.mkdir(exist_ok=True)
 if shutil.disk_usage(out).free < 1536*2**20: raise RuntimeError('Keep 1.5 GiB free')
-name='PrivateNESS-0.23.0'
+name='PrivateNESS-0.23.1'
 files=Path('qa/runtime-files.txt').read_text().splitlines()
 def sha(p):return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 assert shutil.disk_usage(out).free > 1536*2**20
 def pack(fname,names,prefix=''):
  with zipfile.ZipFile(fname,'x',compression=zipfile.ZIP_DEFLATED,compresslevel=9) as z:
   for f in sorted(names):
-   entry=zipfile.ZipInfo(prefix+f,(2026,12,22,0,0,0))
+   entry=zipfile.ZipInfo(prefix+f,(2026,12,29,0,0,0))
    entry.compress_type=zipfile.ZIP_DEFLATED
    entry.external_attr=(0o100755 if f.endswith('.sh') else 0o100644)<<16
    z.writestr(entry,Path(f).read_bytes())

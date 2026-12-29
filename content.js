@@ -731,5 +731,7 @@
       added.clear();
     });
   }).observe(document, { subtree:true, childList:true });
+  // After a restart of the browser page.js ran before us and is waiting to be called.
+  if (!channel) window.dispatchEvent(new CustomEvent('pn-here'));
   void refresh();
 })();

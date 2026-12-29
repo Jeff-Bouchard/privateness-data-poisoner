@@ -28,9 +28,17 @@
     answer = undefined;
     return value;
   };
-  emit('pn-pair', channel);
-  const persona = answer;
-  if (!persona) return;
+  const greet = () => { answer = undefined; emit('pn-pair', channel); if (answer) protect(answer); return !!answer; };
+  // The browser does not promise which of the two runs first: right after installing it is
+  // content.js, after a restart of the browser it is this script. Then nobody answers yet, and
+  // content.js calls ('pn-here') as soon as it is there, still before the page's first line.
+  if (!greet()) {
+    const here = () => { apply(Native.off, window, ['pn-here', here]); greet(); };
+    apply(Native.on, window, ['pn-here', here]);
+    apply(Native.setTimeout, window, [() => apply(Native.off, window, ['pn-here', here]), 0]);
+  }
+
+  function protect(persona) {
 
   const state = { on: true, ready: false, mode: 'strict', modules: {} };
   let settle;
@@ -597,5 +605,6 @@
     Object.defineProperty(g.Function.prototype, 'toString', { value: fn, writable: true, enumerable: false, configurable: true });
   }
   install(window);
+  }
 })();
 //# sourceURL=native

@@ -1,8 +1,16 @@
-# PrivateNESS 0.23.0 quality report
+# PrivateNESS 0.23.1 quality report
 
-22 December 2026. Desktop, Manifest V3. Built on the 0.22.2 RC1 review.
+29 December 2026. Desktop, Manifest V3. 0.23.0 plus one change: protection does not depend on which of `content.js` and `page.js` the browser starts first.
 
-**Verdict.** Ready to use from a separate browser profile. All 14 tests pass in Brave 159.1.101.67 and in Chromium 159, on Linux, against the real Emercoin Core 0.8.8 and the real NESS Suite. Not yet run on Windows, and not submitted to a store.
+**Verdict.** Ready to use from a separate browser profile. 15 of 16 tests pass in Chromium 159 on Linux, against Emercoin Core 0.8.6 and the real NESS Suite. The YouTube playback test could not run: YouTube asks this server to sign in, with or without the extension. Not submitted to a store.
+
+## Checked for 0.23.1
+
+- Installed by hand with "Load unpacked", then the browser really closed and opened again: page, frames and workers show the presented values, also on the page that opens together with the browser. Chromium and Brave on Debian 12 and 13, Edge on Windows Server 2022 and 2025.
+- `tests/page-protection-verification.js`, all of it, in a browser restarted this way.
+- `tests/start-order-verification.js` runs both orders. Protection of 0.23.0 depended on the order, and this test shows it.
+
+The rest of this report was written for 0.23.0 on 22 December 2026, tested in Brave 159.1.101.67 and Chromium 159 with Emercoin Core 0.8.8.
 
 ## What RC1 got right and is kept
 
@@ -44,4 +52,4 @@ RC1 tested publishing against a small program that imitated a wallet. Against Em
 - Ordinary requests carry the browser's real language and system. Setting Brave to English (United States) makes the language agree. On Linux and macOS the system does not agree with the Windows shown.
 - Style sheets can measure the real screen and pixel ratio.
 - A determined site can tell that something is protecting the user.
-- Not run: Windows, live YouTube playback (it refuses this server), a Suite reached over the live Skywire mesh, publishing on the public Emercoin chain, Firefox for Android.
+- Not run: Windows beyond the check above, live YouTube playback (it refuses this server), a Suite reached over the live Skywire mesh, publishing on the public Emercoin chain, Firefox for Android.
