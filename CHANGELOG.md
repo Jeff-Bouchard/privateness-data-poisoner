@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.23.2] - 2026-12-29
+
+- A new frame or pop-up shows the presented values before the page's next line, however a page reaches it: by element, by number or by name. The same when it goes on to its next page. README, Limits, names the two exceptions.
+- The extension notices when the browser has lost the script that protects pages, which can happen right after installing. It registers the script again and loads that page once more. If that does not help, the icon shows `!`.
+- Requests with a body and WebSocket text that a page sends before your rules have arrived now wait for them without a time limit. A request that cannot wait fails, as it does without a connection. When a value cannot be rewritten, the body is left out.
+- Inside frames the two halves of the extension no longer greet each other in a window that a page may have changed. A page that listens there gets no answers.
+- Settings saved in the first moments after installing are kept.
+- A blank pop-up shows the same values as the page that opened it.
+- Please update: replace the files in the folder, press the reload arrow on the browser's extensions page, then reload open pages.
+- New tests: `tests/frame-doors-verification.js` tries every method and setter of the browser that can insert a frame, `tests/next-page-verification.js` watches frames and pop-ups while they change pages, `tests/late-rules-verification.js` lets the rules arrive late, `tests/lost-script-verification.js` takes the script away.
+
 ## [0.23.1] - 2026-12-29
 
 - Page protection is there after the browser was closed and opened again, also on the page that opens together with the browser. `page.js` and `content.js` now find each other in whichever order the browser starts them.

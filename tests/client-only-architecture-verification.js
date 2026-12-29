@@ -23,7 +23,7 @@ const htmlSource = ['live.html', 'options.html', 'popup.html', 'privacy.html', '
   .map(file => fs.readFileSync(path.join(root, file), 'utf8'))
   .join('\n');
 
-assert.equal(manifest.version, '0.23.1');
+assert.equal(manifest.version, '0.23.2');
 assert.equal(manifest.externally_connectable, undefined);
 assert.ok(!manifest.permissions.includes('nativeMessaging'));
 assert.ok(!manifest.permissions.includes('proxy'));

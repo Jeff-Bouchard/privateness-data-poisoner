@@ -1117,7 +1117,7 @@ async function getOrCreateSecret() {
 
 async function getConfig() {
   const stored = await chrome.storage.local.get(['config']);
-  if (!stored.config) return DEFAULT_CONFIG;
+  if (!stored.config) return structuredClone(DEFAULT_CONFIG);
   const cfg = { ...stored.config };
   let changed = false;
   // Normalize mode
@@ -1170,10 +1170,7 @@ function hmacHex(key, msg) {
 chrome.runtime.onInstalled.addListener(async details => {
   await getOrCreateSecret();
   if (details?.reason === 'update') await clearActivityLogs();
-  const { config } = await chrome.storage.local.get('config');
-  if (!config) {
-    await chrome.storage.local.set({ config: DEFAULT_CONFIG });
-  }
+  // Nothing is stored until the user changes something: writing the defaults here could overwrite what was just saved.
   const installedConfig = await getConfig();
   if (!installedConfig.loggingEnabled) await clearActivityLogs();
   // Ensure DNR ruleset state matches enabled/audit (disable if disabled or audit)
@@ -1300,6 +1297,31 @@ function syncPageScript() {
 }
 void syncPageScript();
 
+// Right after installing, the browser can lose page.js although it still lists it. content.js notices. The script is
+// then registered anew and the page loaded once more. If that does not help, the icon of that tab says so.
+let repairedAt = 0;
+const reloadedTabs = new Map();
+async function pageScriptMissing(tabId) {
+  if (!(await getConfig()).enabled) return;
+  // A page in which no script may run at all is not missing anything.
+  const [ran] = await chrome.scripting.executeScript({ target:{ tabId }, world:'MAIN', injectImmediately:true, func:() => 1 }).catch(() => []);
+  if (ran?.result !== 1) return;
+  if (Date.now() - repairedAt > 2000) {
+    repairedAt = Date.now();
+    pageScriptSync = pageScriptSync.then(() => chrome.scripting.unregisterContentScripts({ ids:['page'] })).catch(() => {});
+  }
+  await syncPageScript();
+  if (Date.now() - (reloadedTabs.get(tabId) || 0) > 60000) {
+    reloadedTabs.set(tabId, Date.now());
+    await chrome.tabs.reload(tabId);
+    return;
+  }
+  await chrome.action.setBadgeBackgroundColor({ tabId, color:'#d23f31' });
+  await chrome.action.setBadgeText({ tabId, text:'!' });
+  await chrome.action.setTitle({ tabId, title:'PrivateNESS: this page runs without protection. Close the browser and open it again.' });
+}
+chrome.tabs.onRemoved.addListener(tabId => reloadedTabs.delete(tabId));
+
 function pageUrl(sender) {
   // Blank and generated frames carry the origin of the page that made them.
   for (const value of [sender.url, sender.origin, sender.tab.url]) {
@@ -1308,7 +1330,8 @@ function pageUrl(sender) {
   throw new Error('No page address');
 }
 async function pagePolicy(sender) {
-  const url = pageUrl(sender);
+  let url;
+  try { url = pageUrl(sender); } catch { url = new URL('about:blank'); } // an empty window that no page made has rules too
   const cfg = await getConfig();
   let enabled = !skipPage(url, cfg, sender.tab.id);
   // Everything inside an excepted site follows that site.
@@ -1349,6 +1372,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const page = sender?.id === chrome.runtime.id && Number.isInteger(sender.tab?.id);
       if (page && message?.type === 'GET_PAGE_POLICY') {
         sendResponse(await pagePolicy(sender));
+        return;
+      }
+      if (page && message?.type === 'PAGE_SCRIPT_MISSING') {
+        if (sender.frameId === 0) await pageScriptMissing(sender.tab.id);
+        sendResponse({ ok:true });
         return;
       }
       if (!page || message?.type !== 'POISONED_EVENT') throw new Error('Only the extension interface can do this');
