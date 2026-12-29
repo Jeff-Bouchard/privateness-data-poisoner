@@ -1,6 +1,6 @@
 # PrivateNESS privacy policy
 
-Desktop version 0.23.2 · 29 December 2026
+Desktop version 0.23.3 · 29 December 2026
 
 ## What happens while you browse
 

@@ -1,8 +1,14 @@
-# PrivateNESS 0.23.2 quality report
+# PrivateNESS 0.23.3 quality report
 
-29 December 2026. Desktop, Manifest V3. 0.23.1 plus these changes: every new frame and pop-up is prepared before the page's next line, also when it changes pages; requests with a body wait for the rules without a time limit; nothing is said in a frame that a page may have changed; a lost page script is noticed and put back.
+29 December 2026. Desktop, Manifest V3. 0.23.2 plus covered workers and worklets. 0.23.2 was 0.23.1 plus these changes: every new frame and pop-up is prepared before the page's next line, also when it changes pages; requests with a body wait for the rules without a time limit; nothing is said in a frame that a page may have changed; a lost page script is noticed and put back.
 
-**Verdict.** Ready to use from a separate browser profile. 19 of 20 tests pass in Chromium 159 on Linux, against Emercoin Core 0.8.6 and the real NESS Suite. The YouTube playback test could not run: YouTube asks this server to sign in, with or without the extension. Not submitted to a store.
+**Verdict.** Ready to use from a separate browser profile. 20 of 21 tests pass in Chromium 159 on Linux, against Emercoin Core 0.8.6 and the real NESS Suite. The YouTube playback test could not run: YouTube asks this server to sign in, with or without the extension. Not submitted to a store.
+
+## Checked for 0.23.3
+
+- `tests/worker-doors-verification.js`: 17 ways to start a worker or sound worklet show the presented values, a service worker is refused. The same on a site with a strict policy; on one that forbids prepared workers none starts. 15 attempts to get past it by changing the browser's own functions fail. A worker's script notices no difference in 38 comparisons. Chromium 159 and Brave 159 on Linux.
+- 18 web apps, start page only, with 0.23.2 and 0.23.3: all load the same. Element, Squoosh, Telegram and VS Code report that their service worker was refused; VS Code also lacks one of three workers. Work behind a login was not tried.
+- Speed: a worker answers about 6 ms later.
 
 ## Checked for 0.23.2
 
@@ -58,7 +64,7 @@ RC1 tested publishing against a small program that imitated a wallet. Against Em
 
 ## Still open
 
-- Workers loaded from an address, shared workers and service workers show the real time zone and hardware.
+- Service workers are refused, and those installed before stay. See README, Limits.
 - Ordinary requests carry the browser's real language and system. Setting Brave to English (United States) makes the language agree. On Linux and macOS the system does not agree with the Windows shown.
 - A pop-up of the page's own site can be used to ask how one address would be treated.
 - A frame that comes back from another site shows the real values until the first text of its page arrives.

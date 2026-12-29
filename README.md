@@ -1,4 +1,4 @@
-# PrivateNESS 0.23.2
+# PrivateNESS 0.23.3
 
 Protection runs before a page's own code, in every frame. Your settings never enter the page: `page.js`, in the page, asks `content.js`, on the extension's side, what to do with one request at a time and receives only that answer. The scripting permission is used to register `page.js` with the browser.
 
@@ -40,7 +40,7 @@ If a screen or artifact displays simulated content, it must be clearly labeled D
 
 - Removes common tracking parameters with DNR rules and link sanitation.
 - Blocks many known analytics beacons and pixels.
-- Protects a page from its first line, including blank, generated and third-party frames, and workers a page builds from its own text. Requests with a body (`fetch`, `XMLHttpRequest`, `sendBeacon`) and WebSocket text that a page sends in its first moments wait for your rules, however slow the computer is. Forms, addresses and binary WebSocket messages do not wait.
+- Protects a page from its first line, including blank, generated and third-party frames, workers, shared workers and worklets. What cannot be covered is not started: service workers, and workers on sites that forbid prepared ones. Requests with a body (`fetch`, `XMLHttpRequest`, `sendBeacon`) and WebSocket text that a page sends in its first moments wait for your rules, however slow the computer is. Forms, addresses and binary WebSocket messages do not wait.
 - Notices when the browser has lost the script that protects pages: registers it again and loads the page once more. If that does not help, the icon shows `!`.
 - Keeps your exceptions, blocked sites and Benji addresses out of the page, where a site could read them.
 - Applies screen geometry first. Every transformed payload receives a deterministic synthetic resolution that is guaranteed not to equal any resolution observed in that original payload.
@@ -170,7 +170,9 @@ PrivateNESS deliberately stays inside that boundary. A native capture layer, com
 ## Limits
 
 - A determined site can still work out that something is protecting you. It cannot read your settings or the extension's address.
-- Workers loaded from an address, shared workers and service workers still show the real time zone and hardware.
+- Service workers are refused, because nothing can be put in front of them. Sites then have no push messages, no offline use and sometimes no large downloads or streams. A few sites also lose other workers, because they accept only their own. If you need that on a site, except it: it then sees the real values.
+- A service worker that a site installed before PrivateNESS, or while it was excepted, stays and sees the real values. `Clear browser data`, `ServiceWorkers` in the settings removes it.
+- A shared worker is shared within one page, not between tabs.
 - A page can open a pop-up of its own site and, from there, ask how a given address would be treated. It gets no list. Frames give no such answer.
 - A frame that comes back from another site shows the real values until the first text of its page arrives.
 - A frame put in through `select.options[0] = …` shows the real values until the page's script pauses. Browsers let nobody step in there. All other ways to insert a frame are covered.

@@ -55,9 +55,129 @@
   });
   const active = name => state.on && state.modules[name] !== false;
 
-  // ---- Browser surface. This function is also placed in front of a page's blob workers, so it
+  // ---- Workers. A browser lets no extension into a worker, so each one is started with a program that first puts the
+  // surface in place, then this function, and then loads the page's script. Where a site forbids that, the worker does
+  // not start: it would show the real values. This function too may use nothing from outside its own body.
+  // settings() is what the surface needs, or null while protection is off here. at is the address the worker's script sees.
+  function workers(g, tools, settings, parts, at) {
+    'use strict';
+    const { mask, method, replaceClass } = tools;
+    const { apply, construct, getOwnPropertyDescriptor: descriptor, defineProperty: define, getPrototypeOf } = g.Reflect;
+    const { URL, Blob, String: text, DOMException: Failure, setTimeout: later, Promise: Later } = g, { stringify } = g.JSON, { fromCharCode } = text;
+    const makeUrl = URL.createObjectURL, dropUrl = URL.revokeObjectURL, encode = g.encodeURIComponent, types = g.trustedTypes, Trusted = g.TrustedScriptURL;
+    const maker = types?.createPolicy;
+    const owner = name => { let o = g; while (o && !descriptor(o, name)) o = getPrototypeOf(o); return o; };
+    // Taken before the page can change them. What the page gives is read once, and only the text that was looked at is used.
+    const site = g.origin, read = {};
+    for (const name of ['href', 'origin', 'protocol']) { const { get } = descriptor(URL.prototype, name); read[name] = url => apply(get, url, []); }
+    const page = g.document, baseURI = page && descriptor(g.Node.prototype, 'baseURI').get;
+    const from = page ? () => apply(baseURI, page, []) : () => at || g.location.href;
+    const resolve = value => { try { return read.href(new URL(value, from())); } catch { return ''; } };
+    const plain = value => typeof value === 'string' || value instanceof URL;
+
+    const blobs = new g.Map();
+    const blobFor = blobs.get.bind(blobs), keepBlob = blobs.set.bind(blobs), dropBlob = blobs.delete.bind(blobs);
+    method(URL, 'createObjectURL', (native, self, args) => {
+      const url = apply(native, self, args);
+      if (args[0] instanceof Blob) keepBlob(url, args[0]);
+      return url;
+    });
+    method(URL, 'revokeObjectURL', (native, self, args) => { dropBlob(`${args[0]}`); return apply(native, self, args); });
+
+    // The part in front: everything the page's script must find in place.
+    const front = (now, shown) => `((surface,workers,p,off,mode,at)=>{const t=Function.prototype.toString,parts=[t.call(surface),t.call(workers)];let tools;` +
+      `surface(globalThis,p,n=>!off[n],()=>mode,x=>{tools=x});if(globalThis.WorkerGlobalScope)workers(globalThis,tools,()=>({persona:p,off,mode}),parts,at)})` +
+      `(${parts[0]},${parts[1]},${stringify(now.persona)},${stringify(now.off)},${stringify(now.mode)},${stringify(shown)});\n`;
+    const js = { type: 'text/javascript' };
+    const address = (...content) => apply(makeUrl, URL, [new Blob(content, js)]);
+    // Long enough for a slow computer to have read it
+    const letGo = url => { apply(later, g, [() => apply(dropUrl, URL, [url]), 60000]); return url; };
+    // The address of the program to start instead. One that the browser itself refuses stays as it is.
+    const program = (value, isModule, now, letGo) => {
+      const full = resolve(value);
+      if (!full) return value;
+      const url = new URL(full), protocol = read.protocol(url), source = blobFor(full), begin = front(now, full);
+      if (protocol === 'data:') {   // stays what it is: a worker without any rights to the site
+        const data = content => 'data:text/javascript,' + encode(content);
+        return data(isModule ? `import ${stringify(data(begin))};import ${stringify(full)}` : `${begin}importScripts(${stringify(full)})`);
+      }
+      if ((protocol === 'http:' || protocol === 'https:') && read.origin(url) !== site) return full;
+      if (isModule) return letGo(address(`import ${stringify(letGo(address(begin)))};import ${stringify(source ? letGo(address(source)) : full)}`));
+      return letGo(source ? address(begin, source) : address(begin, `{let u=${stringify(full)};if(self.trustedTypes)try{u=trustedTypes.createPolicy('worker',{createScriptURL:x=>x}).createScriptURL(u)}catch{}importScripts(u)}`));
+    };
+    // A site that accepts only marked addresses has marked this one, so the new one is marked too.
+    let policy;
+    const mark = (value, given) => {
+      if (!Trusted || !(given instanceof Trusted)) return value;
+      try { return (policy ??= apply(maker, types, ['worker', { createScriptURL: x => x }])).createScriptURL(value); } catch { return value; }
+    };
+    const shared = new g.Map(), sharedFor = shared.get.bind(shared), keepShared = shared.set.bind(shared);
+    for (const name of ['Worker', 'SharedWorker']) {
+      const Real = g[name];
+      if (!Real) continue;
+      const Fake = { [name]: function (url, options) {
+        if (!new.target) return Real(url, options);
+        const now = arguments.length ? settings() : null;
+        if (!now) return construct(Real, arguments, new.target);
+        const given = `${url}`, isModule = options != null && typeof options === 'object' && `${options.type}` === 'module';
+        let start;
+        if (name === 'Worker') start = program(given, isModule, now, letGo);
+        else {   // the same address and name is the same worker
+          const key = stringify([resolve(given), isModule, options != null && typeof options === 'object' ? options.name : options]);
+          start = sharedFor(key);
+          if (!start) keepShared(key, start = program(given, isModule, now, url => url));
+        }
+        return construct(Real, arguments.length > 1 ? [mark(start, url), options] : [mark(start, url)], new.target);
+      } }[name];
+      replaceClass(g, name, Fake, Real, 1);
+    }
+    // A service worker can only be loaded from an address, so nothing can be put in front of it.
+    method(g.ServiceWorkerContainer?.prototype, 'register', (native, self, args) => (settings()
+      ? new Later((_, no) => no(new Failure('Failed to register a ServiceWorker: The operation is insecure.', 'SecurityError'))) : apply(native, self, args)));
+    // Worklets show the time zone. The surface goes in first.
+    const begun = new g.WeakMap(), begunFor = begun.get.bind(begun), keepBegun = begun.set.bind(begun);
+    method(g.Worklet?.prototype, 'addModule', (native, self, args) => {
+      const now = args.length ? settings() : null;
+      if (!now) return apply(native, self, args);
+      const full = resolve(args[0]) || 'http://[', options = args[1];
+      return (async () => {
+        if (!begunFor(self)) keepBegun(self, apply(native, self, [letGo(address(front(now, '')))]));
+        await begunFor(self);
+        return apply(native, self, options === undefined ? [full] : [full, options]);
+      })();
+    });
+
+    // Inside a worker started from an address: its script finds that address, and relative ones start from there.
+    if (!at || !/^https?:/.test(at)) return;
+    const shown = new URL(at), place = getPrototypeOf(g.location);
+    for (const name of ['href', 'protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash', 'origin']) {
+      const old = descriptor(place, name);
+      if (old?.get) define(place, name, { ...old, get: mask(descriptor({ get [name]() { apply(old.get, this, []); return shown[name]; } }, name).get, `get ${name}`, 0) });
+    }
+    method(place, 'toString', () => at);
+    const whole = value => (plain(value) && resolve(value)) || value;
+    const first = (native, self, args) => apply(native, self, args.length ? [whole(args[0]), ...args.slice(1)] : args);
+    method(owner('fetch'), 'fetch', first);
+    method(owner('importScripts'), 'importScripts', (native, self, args) => apply(native, self, args.map(whole)));
+    method(g.XMLHttpRequest?.prototype, 'open', (native, self, args) => apply(native, self, args.length > 1 ? [args[0], whole(args[1]), ...args.slice(2)] : args));
+    for (const name of ['match', 'matchAll', 'add', 'put', 'delete', 'keys']) method(g.Cache?.prototype, name, first);
+    method(g.Cache?.prototype, 'addAll', (native, self, args) => apply(native, self, args[0]?.[g.Symbol.iterator] ? [[...args[0]].map(whole)] : args));
+    method(g.CacheStorage?.prototype, 'match', first);
+    for (const name of ['Request', 'EventSource', 'WebSocket']) {
+      const Real = g[name];
+      if (!Real) continue;
+      const Fake = { [name]: function (...args) {
+        if (!new.target) return Real(...args);
+        if (args.length) args[0] = whole(args[0]);
+        return construct(Real, args, new.target);
+      } }[name];
+      replaceClass(g, name, Fake, Real, Real.length);
+    }
+  }
+
+  // ---- Browser surface. This function is also placed in front of a page's workers, so it
   // may use nothing from outside its own body.
-  function surface(g, p, active, mode) {
+  function surface(g, p, active, mode, lend) {
     'use strict';
     const { apply, construct, getOwnPropertyDescriptor: descriptor, defineProperty: define } = g.Reflect;
     const O = g.Object;
@@ -102,6 +222,8 @@
       return known === undefined ? apply(native, self, args) : known;
     });
 
+    lend?.({ mask, method, replaceClass });
+
     // Navigator
     const nav = (g.Navigator || g.WorkerNavigator)?.prototype;
     const languages = O.freeze([...p.languages]);
@@ -143,7 +265,9 @@
 
     // Clock
     const coarse = () => (mode() === 'strict' ? 12 : mode() === 'moderate' ? 8 : 4);
-    const jitter = g.crypto.getRandomValues(new g.Uint32Array(2));
+    // A sound worklet has no crypto.
+    const random = size => g.crypto ? g.crypto.getRandomValues(new g.Uint32Array(size)) : g.Uint32Array.from({ length: size }, () => g.Math.random() * 2 ** 32);
+    const jitter = random(2);
     method(g.Performance?.prototype, 'now', (native, self, args) => {
       const real = apply(native, self, args), step = coarse();
       return active('perfQuantize') ? g.Math.floor((real + jitter[0] % step) / step) * step : real;
@@ -310,7 +434,7 @@
     // Canvas and audio. Brave already varies both itself, per site, inside the engine. Adding a second
     // layer there damaged images and stood out, so these run only in other Chromium browsers.
     if (p.brave) return;
-    const salt = g.crypto.getRandomValues(new g.Uint32Array(1))[0];
+    const salt = random(1)[0];
     const speckle = image => {
       const d = image.data;
       for (let i = 0; i < d.length; i += 4) {
@@ -563,38 +687,6 @@
     hide(getReferrer, 'get referrer');
     Object.defineProperty(g.Document.prototype, 'referrer', { ...referrer, get: getReferrer });
 
-    // Workers a page builds from its own text get the same surface. Workers loaded from an address do not.
-    const blobs = new Map();
-    const blobFor = blobs.get.bind(blobs), keepBlob = blobs.set.bind(blobs), dropBlob = blobs.delete.bind(blobs);
-    const makeUrl = g.URL.createObjectURL, dropUrl = g.URL.revokeObjectURL;
-    method(g.URL, 'createObjectURL', (native, self, args) => {
-      const url = apply(native, self, args);
-      if (args[0] instanceof g.Blob && /^(?:|(?:text|application)\/(?:x-)?(?:java|ecma)script.*|text\/plain.*)$/i.test(args[0].type)) keepBlob(url, args[0]);
-      return url;
-    });
-    method(g.URL, 'revokeObjectURL', (native, self, args) => { dropBlob(`${args[0]}`); return apply(native, self, args); });
-    const RealWorker = g.Worker;
-    if (RealWorker) {
-      const Fake = { Worker: function (url, options) {
-        if (!new.target) return RealWorker(url, options);
-        const args = arguments.length > 1 ? [url, options] : [url];
-        const source = arguments.length && state.on && blobFor(typeof url === 'string' ? url : url instanceof g.URL ? url.href : '');
-        if (!source) return construct(RealWorker, arguments.length ? args : [], new.target);
-        const off = {};
-        for (const name of ['navigatorClamp', 'timezone', 'canvasNoise', 'webglNoise', 'perfQuantize']) if (!active(name)) off[name] = true;
-        const prefix = `(${apply(Native.text, surface, [])})(self,${stringify(persona)},(off=>name=>!off[name])(${stringify(off)}),()=>${stringify(state.mode)});\n`;
-        const address = apply(makeUrl, g.URL, [new Native.Blob([prefix, source], { type: source.type || 'text/javascript' })]);
-        try { args[0] = address; return construct(RealWorker, args, new.target); }
-        finally { apply(dropUrl, g.URL, [address]); }
-      } }.Worker;
-      Object.setPrototypeOf(Fake, Object.getPrototypeOf(RealWorker));
-      Object.defineProperty(Fake, 'prototype', { value: RealWorker.prototype, writable: false });
-      Object.defineProperty(RealWorker.prototype, 'constructor', { ...Object.getOwnPropertyDescriptor(RealWorker.prototype, 'constructor'), value: Fake });
-      Object.defineProperty(Fake, 'length', { value: 1, configurable: true });
-      hide(Fake, 'Worker');
-      Object.defineProperty(g, 'Worker', { ...Object.getOwnPropertyDescriptor(g, 'Worker'), value: Fake });
-    }
-
     // An iframe or a new window with an address is empty for a moment, before its own copy of this
     // script runs. The page can reach it by element, by number or by name, so it is prepared before
     // the page's next line. Whatever can put a frame into a document is followed by a look for new ones.
@@ -696,6 +788,7 @@
   const hidden = new WeakMap();
   const hide = (fn, name) => { hidden.set(fn, `function ${name}() { [native code] }`); };
   const hiddenText = hidden.get.bind(hidden);
+  const programs = [apply(Native.text, surface, []), apply(Native.text, workers, [])];
   const done = new WeakSet();
   const isDone = done.has.bind(done), markDone = done.add.bind(done);
   function install(g) {
@@ -708,7 +801,14 @@
     if (g !== window && !apply(Native.text, g.Function.prototype.toString, []).includes('[native code]')) return false;
     const here = g === window ? state : { get on() { return state.on && !isExcepted(g); }, get mode() { return state.mode; } };
     const works = g === window ? active : name => here.on && active(name);
-    surface(g, persona, name => (name === 'screen' ? here.on : works(name)), () => here.mode);
+    let tools;
+    surface(g, persona, name => (name === 'screen' ? here.on : works(name)), () => here.mode, lent => { tools = lent; });
+    workers(g, tools, () => {
+      if (!here.on) return null;
+      const off = {};
+      for (const name of ['navigatorClamp', 'timezone', 'canvasNoise', 'webglNoise', 'perfQuantize']) if (!works(name)) off[name] = true;
+      return { persona, off, mode: here.mode };
+    }, programs);
     const shown = g.Function.prototype.toString;
     requests(g, here, works);
     const fn = { toString() { return hiddenText(this) ?? apply(shown, this, []); } }.toString;

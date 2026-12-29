@@ -6,7 +6,7 @@ root=Path.cwd()
 out=root/'build'
 out.mkdir(exist_ok=True)
 if shutil.disk_usage(out).free < 1536*2**20: raise RuntimeError('Keep 1.5 GiB free')
-name='PrivateNESS-0.23.2'
+name='PrivateNESS-0.23.3'
 files=Path('qa/runtime-files.txt').read_text().splitlines()
 def sha(p):return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 assert shutil.disk_usage(out).free > 1536*2**20
