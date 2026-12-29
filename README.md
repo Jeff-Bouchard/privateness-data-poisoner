@@ -1,4 +1,4 @@
-# PrivateNESS 0.23.0
+# PrivateNESS 0.23.1
 
 Protection runs before a page's own code, in every frame. Your settings never enter the page: `page.js`, in the page, asks `content.js`, on the extension's side, what to do with one request at a time and receives only that answer. The scripting permission is used to register `page.js` with the browser.
 

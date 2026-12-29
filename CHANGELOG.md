@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.23.1] - 2026-12-29
+
+- Page protection is there after the browser was closed and opened again, also on the page that opens together with the browser. `page.js` and `content.js` now find each other in whichever order the browser starts them.
+- If you use 0.23.0, please update: replace the files in its folder, press the reload arrow on the browser's extensions page, then reload open pages.
+- New test: `tests/start-order-verification.js`.
+
 ## [0.23.0] - 2026-12-22
 
 Built on the 0.22.2 RC1 review below.
